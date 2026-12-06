@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { ArrowUpRight, BookOpen } from "lucide-react";
 import type { AuthUser, OverviewResponse } from "../types";
 import { api } from "../api/client";
+import { InteractiveChartBackdrop } from "./InteractiveChartBackdrop";
 
 interface LandingHeroProps {
   overview: OverviewResponse | null;
@@ -16,10 +17,27 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
   onLaunch,
   onOpenLogin,
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35, hovering: false });
+  const [bgMouse, setBgMouse] = useState({ x: 0, y: 0, active: false });
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    setBgMouse({
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      active: true,
+    });
+  };
+
+  const handleStageMouseLeave = () => {
+    setBgMouse((prev) => ({ ...prev, active: false }));
+  };
+
+  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = cardRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -36,16 +54,24 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
     });
   };
 
-  const handleMouseLeave = () => {
+  const handleCardMouseLeave = () => {
     setTilt({ rx: 0, ry: 0, gx: 50, gy: 35, hovering: false });
   };
 
   const sampleChart = overview?.sample_chart ?? null;
 
   return (
-    <div className="relative min-h-screen w-full bg-[#050505] p-3 sm:p-5 flex flex-col justify-between overflow-hidden">
-      {/* Subtle outer frame matching reference */}
-      <div className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-4 sm:py-5 overflow-hidden">
+    <div className="relative min-h-screen w-full bg-[#050505] p-3 sm:p-4 flex flex-col justify-between overflow-hidden">
+      {/* Subtle outer frame matching reference + interactive hover graph/math canvas */}
+      <div
+        ref={stageRef}
+        onMouseMove={handleStageMouseMove}
+        onMouseLeave={handleStageMouseLeave}
+        className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-4 sm:py-5 overflow-hidden"
+      >
+        {/* Interactive graphs, charts & math pop-up backdrop on mouse hover */}
+        <InteractiveChartBackdrop mousePos={bgMouse} />
+
         {/* Top subtle bar */}
         <div className="relative z-20 w-full max-w-6xl flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-[#656565]">
           <span className="font-mono-tech">VISIOBENCH // V1.0</span>
@@ -83,10 +109,10 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
 
         {/* Central floating 3D-tilting editorial specimen card */}
         <div
-          className="relative z-10 w-full max-w-[460px] my-3"
+          className="relative z-10 w-full max-w-[450px] my-2"
           style={{ perspective: "1200px" }}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
+          onMouseMove={handleCardMouseMove}
+          onMouseLeave={handleCardMouseLeave}
         >
           <div
             ref={cardRef}
@@ -116,16 +142,16 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               }}
             />
 
-            <div className="relative z-10 flex flex-col gap-4">
+            <div className="relative z-10 flex flex-col gap-3.5">
               {/* Editorial display headline */}
               <div className="space-y-0.5">
-                <p className="font-display text-xl sm:text-2xl font-normal tracking-tight text-[#A0A0A0]">
+                <p className="font-display text-lg sm:text-xl font-normal tracking-tight text-[#A0A0A0]">
                   Automated Visual Benchmark
                 </p>
-                <p className="font-display text-lg sm:text-xl font-normal tracking-tight text-[#8A8A8A]">
+                <p className="font-display text-base sm:text-lg font-normal tracking-tight text-[#8A8A8A]">
                   Dec 06, 2026
                 </p>
-                <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-[#F5F5F5] leading-[1.12] pt-0.5">
+                <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#F5F5F5] leading-[1.12] pt-0.5">
                   Visual Intelligence,
                   <br />
                   Measured<span className="text-[#A3E635]">.</span>
@@ -133,15 +159,15 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               </div>
 
               {/* Compact metadata list */}
-              <div className="text-[11px] leading-relaxed text-[#A0A0A0] space-y-0.5 font-mono-tech">
+              <div className="text-[11px] leading-snug text-[#A0A0A0] space-y-0.5 font-mono-tech">
                 <p>By VISIOBENCH Pipeline</p>
                 <p>Charts: Bar · Line · Grouped · Pie · Scatter</p>
                 <p>Ground Truth: Deterministic NumPy / Pandas</p>
               </div>
 
               {/* Grayscale chart specimen frame */}
-              <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0B]/85 p-3">
-                <div className="flex items-center justify-between mb-2">
+              <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0B]/85 p-2.5">
+                <div className="flex items-center justify-between mb-1.5">
                   <span className="font-mono-tech text-[9px] uppercase tracking-[0.18em] text-[#656565]">
                     {sampleChart ? `SPECIMEN // ${sampleChart.chart_id}` : "SPECIMEN PREVIEW // CHART QA"}
                   </span>
@@ -154,13 +180,13 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                     <img
                       src={api.chartUrl(sampleChart.image_filename)}
                       alt={sampleChart.title}
-                      className="w-full h-24 sm:h-28 object-contain grayscale contrast-125 opacity-90"
+                      className="w-full h-22 sm:h-24 object-contain grayscale contrast-125 opacity-90"
                     />
                   </div>
                 ) : (
                   <svg
                     viewBox="0 0 320 96"
-                    className="w-full h-24 text-[#F5F5F5]"
+                    className="w-full h-20 text-[#F5F5F5]"
                     aria-label="Monochrome chart specimen"
                   >
                     <line x1="20" y1="80" x2="305" y2="80" stroke="#2A2A2A" strokeWidth="1" />
@@ -199,7 +225,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               </div>
 
               {/* Concise description + CTA row */}
-              <div className="flex flex-col gap-4 pt-1">
+              <div className="flex flex-col gap-3 pt-0.5">
                 <p className="text-xs leading-relaxed text-[#A0A0A0]">
                   Reproducible synthetic chart generation, independent ground-truth verification,
                   multimodal Gemini evaluation, and automated failure-mode diagnostics.
@@ -234,7 +260,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
 
         {/* Bottom credits */}
         <footer className="relative z-20 text-center space-y-0.5 text-[11px] leading-snug text-[#A0A0A0]">
-          <p>Made with ❤️ </p>
+          <p>Made with ❤️</p>
           <p className="text-[#656565] text-[10px] uppercase tracking-[0.18em]">By</p>
           <p className="font-mono-tech text-[11px] tracking-[0.08em] text-[#D4D4D4]">
             Abdeali, Farhan, Neelavo, Shaurya
