@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, KeyRound, Play, RefreshCw, Terminal } from "lucide-react";
+import { AlertCircle, KeyRound, Play, RefreshCw, Terminal } from "lucide-react";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import type { BatchSummary, BenchmarkRun, HealthResponse, ModelOption } from "../types";
@@ -60,8 +60,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
       return "";
     }
   });
-  const [showGeminiOverride, setShowGeminiOverride] = useState(false);
-  const [showGroqOverride, setShowGroqOverride] = useState(false);
 
   // Active runs (1 run for single provider, up to 2 for Compare Both)
   const [activeRuns, setActiveRuns] = useState<BenchmarkRun[]>([]);
@@ -266,120 +264,50 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         ))}
       </div>
 
-      {/* API Key Status Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {needsGemini && (
-          <div
-            className={`rounded-xl border p-5 space-y-3 ${
-              geminiReady ? "border-[#A3E635]/30 bg-[#111111]" : "border-amber-500/30 bg-[#111111]"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Session API key inputs (shown only if no server key is active for a provider) */}
+      {((needsGemini && !geminiServerReady) || (needsGroq && !groqServerReady)) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {needsGemini && !geminiServerReady && (
+            <div className="rounded-xl border border-amber-500/30 bg-[#111111] p-5 space-y-3">
               <div className="flex items-center gap-2">
-                {geminiReady ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#A3E635]" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-amber-400" />
-                )}
+                <KeyRound className="w-4 h-4 text-[#A3E635]" />
                 <span className="text-xs font-semibold text-[#F5F5F5]">
-                  {geminiServerReady
-                    ? "Server GEMINI_API_KEY active (.env)"
-                    : sessionGeminiKey.trim()
-                    ? "Session Gemini key saved for this tab"
-                    : "GEMINI_API_KEY needed"}
+                  Session Gemini API Key
                 </span>
               </div>
-              {geminiServerReady && (
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiOverride((p) => !p)}
-                  className="font-mono-tech text-[10px] uppercase text-[#A0A0A0] hover:text-[#F5F5F5] underline cursor-pointer"
-                >
-                  {showGeminiOverride ? "Hide Override" : "Override Key"}
-                </button>
-              )}
+              <input
+                type="password"
+                placeholder="Paste Gemini API key..."
+                value={sessionGeminiKey}
+                onChange={(e) =>
+                  updateKey("visiobench_session_api_key", setSessionGeminiKey, e.target.value)
+                }
+                className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
+              />
             </div>
+          )}
 
-            {(!geminiServerReady || showGeminiOverride) && (
-              <div className="space-y-1.5">
-                <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-                  Gemini API Key (Session Only)
-                </label>
-                <input
-                  type="password"
-                  placeholder="Paste GEMINI_API_KEY..."
-                  value={sessionGeminiKey}
-                  onChange={(e) =>
-                    updateKey("visiobench_session_api_key", setSessionGeminiKey, e.target.value)
-                  }
-                  className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {needsGroq && (
-          <div
-            className={`rounded-xl border p-5 space-y-3 ${
-              groqReady ? "border-[#A3E635]/30 bg-[#111111]" : "border-amber-500/30 bg-[#111111]"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {needsGroq && !groqServerReady && (
+            <div className="rounded-xl border border-amber-500/30 bg-[#111111] p-5 space-y-3">
               <div className="flex items-center gap-2">
-                {groqReady ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#A3E635]" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-amber-400" />
-                )}
+                <KeyRound className="w-4 h-4 text-[#A3E635]" />
                 <span className="text-xs font-semibold text-[#F5F5F5]">
-                  {groqServerReady
-                    ? "Server GROQ_API_KEY active (.env)"
-                    : sessionGroqKey.trim()
-                    ? "Session Groq API key saved for this tab"
-                    : "GROQ_API_KEY needed for Groq Vision"}
+                  Session Groq API Key
                 </span>
               </div>
-              {groqServerReady && (
-                <button
-                  type="button"
-                  onClick={() => setShowGroqOverride((p) => !p)}
-                  className="font-mono-tech text-[10px] uppercase text-[#A0A0A0] hover:text-[#F5F5F5] underline cursor-pointer"
-                >
-                  {showGroqOverride ? "Hide Override" : "Override Key"}
-                </button>
-              )}
+              <input
+                type="password"
+                placeholder="gsk_..."
+                value={sessionGroqKey}
+                onChange={(e) =>
+                  updateKey("visiobench_session_groq_key", setSessionGroqKey, e.target.value)
+                }
+                className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
+              />
             </div>
-
-            {!groqServerReady && (
-              <p className="text-[11px] leading-relaxed text-[#A0A0A0]">
-                <KeyRound className="inline w-3.5 h-3.5 text-[#A3E635] mr-1.5 align-text-bottom" />
-                Paste your <code className="text-[#E5E5E5]">gsk_...</code> key below (stored in
-                browser sessionStorage only) or set{" "}
-                <code className="text-[#E5E5E5]">GROQ_API_KEY</code> in{" "}
-                <code className="text-[#E5E5E5]">.env</code>.
-              </p>
-            )}
-
-            {(!groqServerReady || showGroqOverride) && (
-              <div className="space-y-1.5">
-                <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-                  Groq API Key (Session Only)
-                </label>
-                <input
-                  type="password"
-                  placeholder="gsk_..."
-                  value={sessionGroqKey}
-                  onChange={(e) =>
-                    updateKey("visiobench_session_groq_key", setSessionGroqKey, e.target.value)
-                  }
-                  className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
-                />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Configuration Form */}
       <form
