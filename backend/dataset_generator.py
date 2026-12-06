@@ -1,13 +1,18 @@
-"""Reproducible synthetic chart dataset generator built with NumPy and Pandas."""
+"""Reproducible synthetic chart dataset generator built with NumPy."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
 import numpy as np
-import pandas as pd
 
 from backend.models import ChartType, ComplexityLevel, DatasetRecord, SeriesData
+
+
+def _build_records(columns: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    keys = list(columns.keys())
+    row_count = len(columns[keys[0]]) if keys else 0
+    return [{key: columns[key][i] for key in keys} for i in range(row_count)]
 
 _BAR_DOMAINS = [
     {
@@ -301,7 +306,6 @@ def generate_single_dataset(
         labels = list(domain["labels"][:n])
         values = _unique_values(n, complexity, rng, low=20, high=95)
         series = [SeriesData(name=domain["series_names"][0], values=values)]
-        df = pd.DataFrame({domain["x_label"]: labels, domain["y_label"]: values})
         return DatasetRecord(
             chart_id=chart_id,
             batch_id=batch_id,
@@ -314,7 +318,7 @@ def generate_single_dataset(
             unit=domain["unit"],
             x_values=labels,
             series=series,
-            records=df.to_dict(orient="records"),
+            records=_build_records({domain["x_label"]: labels, domain["y_label"]: values}),
             metadata=metadata,
             created_at=now_iso,
         )
@@ -336,7 +340,6 @@ def generate_single_dataset(
                 used_all.add(vals[i])
             series_list.append(SeriesData(name=s_name, values=vals))
             df_dict[s_name] = vals
-        df = pd.DataFrame(df_dict)
         metadata["num_series"] = num_series
         return DatasetRecord(
             chart_id=chart_id,
@@ -350,7 +353,7 @@ def generate_single_dataset(
             unit=domain["unit"],
             x_values=labels,
             series=series_list,
-            records=df.to_dict(orient="records"),
+            records=_build_records(df_dict),
             metadata=metadata,
             created_at=now_iso,
         )
@@ -362,7 +365,6 @@ def generate_single_dataset(
             n, complexity, rng, is_percent=(domain["unit"] == "%")
         )
         series = [SeriesData(name=domain["series_names"][0], values=values)]
-        df = pd.DataFrame({domain["x_label"]: labels, domain["y_label"]: values})
         metadata["trend_direction"] = trend_dir
         return DatasetRecord(
             chart_id=chart_id,
@@ -376,7 +378,7 @@ def generate_single_dataset(
             unit=domain["unit"],
             x_values=labels,
             series=series,
-            records=df.to_dict(orient="records"),
+            records=_build_records({domain["x_label"]: labels, domain["y_label"]: values}),
             metadata=metadata,
             created_at=now_iso,
         )
@@ -386,7 +388,6 @@ def generate_single_dataset(
         labels = list(domain["labels"][:n])
         values = _generate_pie_shares(n, complexity, rng)
         series = [SeriesData(name="Share", values=values)]
-        df = pd.DataFrame({domain["x_label"]: labels, domain["y_label"]: values})
         return DatasetRecord(
             chart_id=chart_id,
             batch_id=batch_id,
@@ -399,7 +400,7 @@ def generate_single_dataset(
             unit=domain["unit"],
             x_values=labels,
             series=series,
-            records=df.to_dict(orient="records"),
+            records=_build_records({domain["x_label"]: labels, domain["y_label"]: values}),
             metadata=metadata,
             created_at=now_iso,
         )
@@ -431,7 +432,7 @@ def generate_single_dataset(
 
     pearson_r = float(np.corrcoef(x_coords, y_vals)[0, 1]) if len(x_coords) > 1 else 0.0
     corr_label = "positive" if pearson_r >= 0 else "negative"
-    df = pd.DataFrame(
+    records = _build_records(
         {
             "Point": point_labels,
             domain["x_label"]: x_coords,
@@ -454,7 +455,7 @@ def generate_single_dataset(
         unit=domain["unit"],
         x_values=point_labels,
         series=[SeriesData(name=domain["y_label"], values=y_vals)],
-        records=df.to_dict(orient="records"),
+        records=records,
         metadata=metadata,
         created_at=now_iso,
     )

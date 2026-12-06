@@ -1,6 +1,6 @@
 """Independent ground-truth computation directly from structured chart datasets.
 
-This module uses Pandas and NumPy exclusively on the stored structured dataset.
+This module uses NumPy exclusively on the stored structured dataset.
 It never calls any AI model.
 """
 
@@ -8,16 +8,17 @@ from __future__ import annotations
 
 from typing import Any
 import numpy as np
-import pandas as pd
 
 from backend.models import DatasetRecord, GroundTruthRecord, QuestionItem
 
 
-def _dataset_to_dataframe(dataset: DatasetRecord) -> pd.DataFrame:
-    data: dict[str, Any] = {"__x__": [str(x) for x in dataset.x_values]}
-    for s in dataset.series:
-        data[s.name] = [float(v) for v in s.values]
-    return pd.DataFrame(data)
+def _dataset_columns(dataset: DatasetRecord) -> tuple[list[str], dict[str, np.ndarray]]:
+    x_labels = [str(x) for x in dataset.x_values]
+    columns = {
+        s.name: np.asarray([float(v) for v in s.values], dtype=float)
+        for s in dataset.series
+    }
+    return x_labels, columns
 
 
 def _fmt_number(val: float, prefer_int: bool = False) -> str:
@@ -28,16 +29,19 @@ def _fmt_number(val: float, prefer_int: bool = False) -> str:
 
 def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> GroundTruthRecord:
     """Independently calculate expected answer and computation trace from structured data."""
-    df = _dataset_to_dataframe(dataset)
+    x_labels, columns = _dataset_columns(dataset)
     spec = question.spec
     op = spec["op"]
     series_name = spec.get("series", dataset.series[0].name)
 
-    if series_name not in df.columns:
+    if series_name not in columns:
         raise ValueError(f"Series '{series_name}' not found in dataset {dataset.chart_id}")
 
-    s_vals = df[series_name].astype(float)
-    x_labels = df["__x__"].tolist()
+    s_vals = columns[series_name]
+    pos_by_label: dict[str, int] = {}
+    for idx, lbl in enumerate(x_labels):
+        pos_by_label.setdefault(lbl, idx)
+
     is_high = dataset.complexity == "high"
     base_tol = 0.25 if is_high else 0.5
     rel_tol = 0.015
@@ -52,9 +56,9 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     if op == "extrema_label":
         mode = spec["mode"]
-        idx = int(s_vals.idxmax() if mode == "max" else s_vals.idxmin())
+        idx = int(np.argmax(s_vals) if mode == "max" else np.argmin(s_vals))
         label = str(x_labels[idx])
-        val = float(s_vals.iloc[idx])
+        val = float(s_vals[idx])
         expected = label
         canonical_display = label
         trace = f"{mode}({series_name}) = {_fmt_number(val)} at '{label}'"
@@ -63,10 +67,9 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     elif op == "value_at":
         x_key = str(spec["x"])
-        row = df[df["__x__"] == x_key]
-        if row.empty:
+        if x_key not in pos_by_label:
             raise ValueError(f"Key '{x_key}' not found in dataset {dataset.chart_id}")
-        val = float(row[series_name].iloc[0])
+        val = float(s_vals[pos_by_label[x_key]])
         expected = round(val, 2)
         canonical_display = _fmt_number(val, prefer_int=not is_high)
         tolerance = base_tol
@@ -77,8 +80,8 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     elif op == "abs_diff":
         a_key, b_key = str(spec["a"]), str(spec["b"])
-        va = float(df.loc[df["__x__"] == a_key, series_name].iloc[0])
-        vb = float(df.loc[df["__x__"] == b_key, series_name].iloc[0])
+        va = float(s_vals[pos_by_label[a_key]])
+        vb = float(s_vals[pos_by_label[b_key]])
         diff = round(abs(va - vb), 2)
         expected = diff
         canonical_display = _fmt_number(diff, prefer_int=not is_high and abs(diff - round(diff)) < 1e-6)
@@ -89,8 +92,8 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     elif op == "compare_higher":
         a_key, b_key = str(spec["a"]), str(spec["b"])
-        va = float(df.loc[df["__x__"] == a_key, series_name].iloc[0])
-        vb = float(df.loc[df["__x__"] == b_key, series_name].iloc[0])
+        va = float(s_vals[pos_by_label[a_key]])
+        vb = float(s_vals[pos_by_label[b_key]])
         winner = a_key if va > vb else b_key
         expected = winner
         canonical_display = winner
@@ -99,18 +102,18 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     elif op == "sum_selected":
         keys = [str(k) for k in spec["keys"]]
-        sub = df[df["__x__"].isin(keys)][series_name].astype(float)
-        total = round(float(sub.sum()), 2)
+        selected_vals = [float(s_vals[pos_by_label[k]]) for k in keys if k in pos_by_label]
+        total = round(float(sum(selected_vals)), 2)
         expected = total
         canonical_display = _fmt_number(total, prefer_int=not is_high and abs(total - round(total)) < 1e-6)
         tolerance = max(base_tol, 0.6)
         relative_tolerance = 0.02
-        parts = [f"{k}({_fmt_number(float(df.loc[df['__x__'] == k, series_name].iloc[0]))})" for k in keys]
+        parts = [f"{k}({_fmt_number(float(s_vals[pos_by_label[k]]))})" for k in keys]
         trace = f"sum({' + '.join(parts)}) = {canonical_display}"
-        relevant_data["selected"] = {k: float(df.loc[df["__x__"] == k, series_name].iloc[0]) for k in keys}
+        relevant_data["selected"] = {k: float(s_vals[pos_by_label[k]]) for k in keys}
 
     elif op == "sum_series":
-        total = round(float(s_vals.sum()), 2)
+        total = round(float(np.sum(s_vals)), 2)
         expected = total
         canonical_display = _fmt_number(total, prefer_int=not is_high and abs(total - round(total)) < 1e-6)
         tolerance = max(1.0, 0.02 * abs(total))
@@ -119,17 +122,17 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
         relevant_data["values"] = [float(v) for v in s_vals]
 
     elif op == "mean_series":
-        avg = round(float(s_vals.mean()), 2)
+        avg = round(float(np.mean(s_vals)), 2)
         expected = avg
         canonical_display = _fmt_number(avg)
         tolerance = 0.6
         relative_tolerance = 0.02
-        trace = f"mean({series_name}, sum={_fmt_number(float(s_vals.sum()))}, n={len(s_vals)}) = {canonical_display}"
+        trace = f"mean({series_name}, sum={_fmt_number(float(np.sum(s_vals)))}, n={len(s_vals)}) = {canonical_display}"
         relevant_data["values"] = [float(v) for v in s_vals]
 
     elif op == "range_span":
-        v_max = float(s_vals.max())
-        v_min = float(s_vals.min())
+        v_max = float(np.max(s_vals))
+        v_min = float(np.min(s_vals))
         span = round(v_max - v_min, 2)
         expected = span
         canonical_display = _fmt_number(span, prefer_int=not is_high and abs(span - round(span)) < 1e-6)
@@ -139,7 +142,7 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
         relevant_data.update({"max": v_max, "min": v_min})
 
     elif op == "largest_step_increase":
-        diffs = np.diff(s_vals.to_numpy())
+        diffs = np.diff(s_vals)
         best_idx = int(np.argmax(diffs))
         start_lbl = str(x_labels[best_idx])
         end_lbl = str(x_labels[best_idx + 1])
@@ -158,14 +161,14 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
         ]
         trace = (
             f"max consecutive diff = +{_fmt_number(best_inc)} "
-            f"from '{start_lbl}' ({_fmt_number(float(s_vals.iloc[best_idx]))}) "
-            f"to '{end_lbl}' ({_fmt_number(float(s_vals.iloc[best_idx + 1]))})"
+            f"from '{start_lbl}' ({_fmt_number(float(s_vals[best_idx]))}) "
+            f"to '{end_lbl}' ({_fmt_number(float(s_vals[best_idx + 1]))})"
         )
         relevant_data.update({"interval": canonical, "increase": best_inc})
 
     elif op == "overall_trend":
-        start_v = float(s_vals.iloc[0])
-        end_v = float(s_vals.iloc[-1])
+        start_v = float(s_vals[0])
+        end_v = float(s_vals[-1])
         trend = "increasing" if end_v > start_v else "decreasing"
         expected = trend
         canonical_display = trend
@@ -183,7 +186,7 @@ def compute_ground_truth(dataset: DatasetRecord, question: QuestionItem) -> Grou
 
     elif op == "scatter_correlation":
         x_coords = np.asarray(dataset.metadata["x_coords"], dtype=float)
-        y_coords = s_vals.to_numpy(dtype=float)
+        y_coords = s_vals
         r = float(np.corrcoef(x_coords, y_coords)[0, 1])
         corr = "positive" if r >= 0 else "negative"
         expected = corr

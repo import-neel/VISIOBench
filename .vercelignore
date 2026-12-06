@@ -2,6 +2,7 @@
 data
 results
 docs
+assets
 tests
 .env
 .env.*
