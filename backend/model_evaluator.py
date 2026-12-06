@@ -76,6 +76,8 @@ def evaluate_single_question(
     dataset: DatasetRecord,
     charts_dir: Path = CHARTS_DIR,
     temperature: float = 0.0,
+    max_retries: int = 2,
+    retry_delay_s: float = 4.0,
 ) -> QuestionEvaluationResult:
     """Send chart image + question to Gemini and score against independent ground truth."""
     q = bundle_item.question
@@ -113,11 +115,24 @@ def evaluate_single_question(
             temperature=temperature,
             max_output_tokens=1024,
         )
-        response = client.models.generate_content(
-            model=model_name,
-            contents=[img_copy, prompt],
-            config=config,
-        )
+        response = None
+        for attempt in range(max_retries + 1):
+            try:
+                t0 = time.perf_counter()
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[img_copy, prompt],
+                    config=config,
+                )
+                break
+            except Exception as exc:
+                msg = str(exc).upper()
+                is_transient = "429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg
+                if is_transient and attempt < max_retries:
+                    time.sleep(retry_delay_s * (attempt + 1))
+                    continue
+                raise
+
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         raw_text = (getattr(response, "text", None) or "").strip()
 

@@ -76,6 +76,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
+        max_retries=0,
     )
     assert err_res.status == "api_error"
     assert err_res.is_correct is None
@@ -90,6 +91,30 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert empty_res.status == "missing_response"
     assert empty_res.is_correct is None
+
+    # Transient 429 succeeds automatically on retry
+    class _FlakyModels:
+        def __init__(self):
+            self.calls = 0
+
+        def generate_content(self, model, contents, config):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            return SimpleNamespace(text=f"ANSWER: {gt0_ans}\nREASONING: Recovered.")
+
+    flaky_client = SimpleNamespace(models=_FlakyModels())
+    retried = evaluate_single_question(
+        client=flaky_client,
+        model_name="gemini-3.5-flash-lite",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+        max_retries=1,
+        retry_delay_s=0.01,
+    )
+    assert retried.status == "correct"
+    assert flaky_client.models.calls == 2
 
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):

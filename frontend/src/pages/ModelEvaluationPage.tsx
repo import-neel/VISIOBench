@@ -22,8 +22,15 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [customModel, setCustomModel] = useState<string>("");
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
   const [temperature, setTemperature] = useState<number>(0.0);
-  const [delayMs, setDelayMs] = useState<number>(150);
-  const [sessionApiKey, setSessionApiKey] = useState<string>("");
+  const [delayMs, setDelayMs] = useState<number>(350);
+  const [sessionApiKey, setSessionApiKey] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem("visiobench_session_api_key") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [showKeyOverride, setShowKeyOverride] = useState(false);
   const [activeRun, setActiveRun] = useState<BenchmarkRun | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +83,19 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [activeRun, onRunCompleted]);
+
+  const updateSessionApiKey = (val: string) => {
+    setSessionApiKey(val);
+    try {
+      if (val.trim()) {
+        window.sessionStorage.setItem("visiobench_session_api_key", val);
+      } else {
+        window.sessionStorage.removeItem("visiobench_session_api_key");
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  };
 
   const effectiveModel = customModel.trim() || modelName;
   const serverKeyReady = health?.api_key_configured ?? false;
@@ -143,15 +163,26 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             )}
             <span className="text-sm font-semibold text-[#F5F5F5]">
               {serverKeyReady
-                ? "Server GEMINI_API_KEY configured"
+                ? "Server GEMINI_API_KEY active (loaded from .env — ready to run without pasting)"
                 : sessionApiKey.trim()
-                ? "Temporary session Gemini API key provided"
+                ? "Session Gemini API key saved for this browser tab"
                 : "GEMINI_API_KEY not detected on server"}
             </span>
           </div>
-          <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#656565]">
-            NEVER HARDCODED · ENV OR SESSION HEADER
-          </span>
+          <div className="flex items-center gap-3">
+            {serverKeyReady && (
+              <button
+                type="button"
+                onClick={() => setShowKeyOverride((prev) => !prev)}
+                className="font-mono-tech text-[10px] uppercase tracking-wider text-[#A0A0A0] hover:text-[#F5F5F5] underline cursor-pointer"
+              >
+                {showKeyOverride ? "Hide Override" : "Override Key"}
+              </button>
+            )}
+            <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#656565]">
+              NEVER HARDCODED · ENV OR SESSION HEADER
+            </span>
+          </div>
         </div>
 
         {!serverKeyReady && (
@@ -165,25 +196,27 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             </pre>
             <p className="text-[#E5E5E5] font-medium flex items-center gap-2 pt-1">
               <KeyRound className="w-3.5 h-3.5 text-[#A3E635]" />
-              Option B: Provide a temporary session-only key below (held in memory per request, never saved to disk)
+              Option B: Provide a temporary session-only key below (kept in browser session storage, never saved to server disk)
             </p>
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-            {serverKeyReady
-              ? "Optional Runtime API Key Override (leave empty to use server GEMINI_API_KEY)"
-              : "Session GEMINI_API_KEY"}
-          </label>
-          <input
-            type="password"
-            placeholder="AIza..."
-            value={sessionApiKey}
-            onChange={(e) => setSessionApiKey(e.target.value)}
-            className="w-full max-w-lg rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
-          />
-        </div>
+        {(!serverKeyReady || showKeyOverride) && (
+          <div className="space-y-1.5">
+            <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
+              {serverKeyReady
+                ? "Optional Runtime API Key Override (leave empty to use server .env key)"
+                : "Session GEMINI_API_KEY"}
+            </label>
+            <input
+              type="password"
+              placeholder="Paste your Gemini API key..."
+              value={sessionApiKey}
+              onChange={(e) => updateSessionApiKey(e.target.value)}
+              className="w-full max-w-lg rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
+            />
+          </div>
+        )}
       </div>
 
       {/* Evaluation Configuration Form */}
