@@ -224,6 +224,18 @@ export interface HealthResponse {
   };
 }
 
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
 export interface OverviewResponse {
   api_key_configured: boolean;
   total_batches: number;

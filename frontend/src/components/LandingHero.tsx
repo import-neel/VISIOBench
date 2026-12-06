@@ -1,14 +1,21 @@
 import React, { useRef, useState } from "react";
 import { ArrowUpRight, BookOpen } from "lucide-react";
-import type { OverviewResponse } from "../types";
+import type { AuthUser, OverviewResponse } from "../types";
 import { api } from "../api/client";
 
 interface LandingHeroProps {
   overview: OverviewResponse | null;
+  currentUser: AuthUser | null;
   onLaunch: (targetPage?: "overview" | "datasets" | "methodology") => void;
+  onOpenLogin: () => void;
 }
 
-export const LandingHero: React.FC<LandingHeroProps> = ({ overview, onLaunch }) => {
+export const LandingHero: React.FC<LandingHeroProps> = ({
+  overview,
+  currentUser,
+  onLaunch,
+  onOpenLogin,
+}) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35, hovering: false });
 
@@ -52,6 +59,12 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ overview, onLaunch }) 
               className="hover:text-[#F5F5F5] transition-colors cursor-pointer"
             >
               METHODOLOGY
+            </button>
+            <button
+              onClick={onOpenLogin}
+              className="hover:text-[#F5F5F5] transition-colors cursor-pointer"
+            >
+              {currentUser ? currentUser.name.toUpperCase() : "SIGN IN"}
             </button>
             <button
               onClick={() => onLaunch("overview")}

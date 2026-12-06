@@ -29,6 +29,8 @@ data/generated_charts/*.png
 data/datasets/*.json
 data/datasets/*.csv
 data/questions/*.json
+data/*.db
+data/.auth_secret
 results/*.json
 results/*.csv
 results/*.md

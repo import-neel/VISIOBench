@@ -7,10 +7,13 @@ import {
   BookOpen,
   Database,
   Layers,
+  LogIn,
+  LogOut,
   Menu,
   Play,
   X,
 } from "lucide-react";
+import type { AuthUser } from "../types";
 
 export type PageId =
   | "overview"
@@ -27,6 +30,10 @@ interface SidebarNavProps {
   onBackToCover: () => void;
   apiKeyConfigured: boolean;
   defaultModel: string;
+  currentUser: AuthUser | null;
+  isGuest: boolean;
+  onSignOut: () => void;
+  onOpenLogin: () => void;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
 }
@@ -47,6 +54,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onBackToCover,
   apiKeyConfigured,
   defaultModel,
+  currentUser,
+  isGuest,
+  onSignOut,
+  onOpenLogin,
   mobileOpen,
   setMobileOpen,
 }) => {
@@ -112,23 +123,53 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </nav>
       </div>
 
-      {/* Bottom runtime readiness card */}
-      <div className="rounded-lg border border-[#1F1F1F] bg-[#111111] p-3.5 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#656565]">
-            GEMINI SDK
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] text-[#A0A0A0]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                apiKeyConfigured ? "bg-[#A3E635]" : "bg-amber-400"
-              }`}
-            />
-            {apiKeyConfigured ? "ENV READY" : "KEY NEEDED"}
-          </span>
+      {/* Bottom runtime readiness & account card */}
+      <div className="space-y-3">
+        <div className="rounded-lg border border-[#1F1F1F] bg-[#111111] p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#656565]">
+              GEMINI SDK
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] text-[#A0A0A0]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  apiKeyConfigured ? "bg-[#A3E635]" : "bg-amber-400"
+                }`}
+              />
+              {apiKeyConfigured ? "ENV READY" : "KEY NEEDED"}
+            </span>
+          </div>
+          <div className="text-[11px] text-[#A0A0A0] truncate font-mono-tech">
+            {defaultModel}
+          </div>
         </div>
-        <div className="text-[11px] text-[#A0A0A0] truncate font-mono-tech">
-          {defaultModel}
+
+        <div className="rounded-lg border border-[#1F1F1F] bg-[#111111] p-3.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[#F5F5F5] truncate">
+              {currentUser ? currentUser.name : isGuest ? "Guest Researcher" : "Signed Out"}
+            </div>
+            <div className="font-mono-tech text-[10px] text-[#656565] truncate">
+              {currentUser ? currentUser.email : "Demo / Judge Session"}
+            </div>
+          </div>
+          {currentUser || isGuest ? (
+            <button
+              onClick={onSignOut}
+              title={currentUser ? "Sign Out" : "Sign In / Switch Account"}
+              className="shrink-0 rounded border border-[#262626] bg-[#171717] p-1.5 text-[#A0A0A0] hover:text-[#F5F5F5] hover:border-[#3A3A3A] cursor-pointer"
+            >
+              {currentUser ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+            </button>
+          ) : (
+            <button
+              onClick={onOpenLogin}
+              title="Sign In"
+              className="shrink-0 rounded border border-[#262626] bg-[#171717] p-1.5 text-[#A3E635] hover:border-[#3A3A3A] cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </div>

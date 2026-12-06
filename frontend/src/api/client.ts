@@ -1,4 +1,6 @@
 import type {
+  AuthResponse,
+  AuthUser,
   BatchSummary,
   BenchmarkRun,
   ChartType,
@@ -26,6 +28,30 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register: (payload: { name: string; email: string; password: string }) =>
+    requestJson<AuthResponse>("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    requestJson<AuthResponse>("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: (token: string) =>
+    requestJson<{ user: AuthUser }>("/api/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  logout: () =>
+    requestJson<{ logged_out: boolean }>("/api/auth/logout", {
+      method: "POST",
+    }),
+
   getHealth: () => requestJson<HealthResponse>("/api/health"),
   listModels: (sessionApiKey?: string) => {
     const headers: Record<string, string> = {};

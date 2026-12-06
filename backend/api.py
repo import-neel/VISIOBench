@@ -14,6 +14,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from backend.auth import (
+    AuthResponse,
+    AuthUser,
+    LoginRequest,
+    RegisterRequest,
+    authenticate_user,
+    register_user,
+    verify_session_token,
+)
 from backend.config import (
     CHARTS_DIR,
     DATASETS_DIR,
@@ -150,6 +159,40 @@ def _execute_evaluation_run(
             run_obj.results = results
             run_obj.metrics = compute_metrics(results) if results else None
             save_run(run_obj)
+
+
+@app.post("/api/auth/register", response_model=AuthResponse)
+def api_register(req: RegisterRequest) -> AuthResponse:
+    try:
+        return register_user(req)
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/auth/login", response_model=AuthResponse)
+def api_login(req: LoginRequest) -> AuthResponse:
+    result = authenticate_user(req)
+    if result is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return result
+
+
+@app.get("/api/auth/me")
+def api_me(authorization: str | None = Header(default=None)) -> dict[str, AuthUser]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token.")
+    token = authorization.split(" ", 1)[1].strip()
+    user = verify_session_token(token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    return {"user": user}
+
+
+@app.post("/api/auth/logout")
+def api_logout() -> dict[str, bool]:
+    return {"logged_out": True}
 
 
 @app.get("/api/health")

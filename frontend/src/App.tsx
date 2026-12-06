@@ -5,11 +5,13 @@ import { SidebarNav, type PageId } from "./components/SidebarNav";
 import { DatasetExplorerPage } from "./pages/DatasetExplorerPage";
 import { DatasetGenerationPage } from "./pages/DatasetGenerationPage";
 import { FailureAnalysisPage } from "./pages/FailureAnalysisPage";
+import { LoginPage } from "./pages/LoginPage";
 import { MethodologyPage } from "./pages/MethodologyPage";
 import { ModelEvaluationPage } from "./pages/ModelEvaluationPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import type {
+  AuthUser,
   BatchSummary,
   BenchmarkRun,
   DatasetBatch,
@@ -18,10 +20,23 @@ import type {
   RunSummary,
 } from "./types";
 
+const TOKEN_STORAGE_KEY = "visiobench_auth_token";
+const GUEST_STORAGE_KEY = "visiobench_guest_mode";
+
 export function App() {
-  const [showCover, setShowCover] = useState(true);
+  const [view, setView] = useState<"cover" | "login" | "dashboard">("cover");
+  const [pendingPage, setPendingPage] = useState<PageId>("overview");
   const [activePage, setActivePage] = useState<PageId>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isGuest, setIsGuest] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(GUEST_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -31,6 +46,22 @@ export function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [generatingQuick, setGeneratingQuick] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (savedToken) {
+        api
+          .getMe(savedToken)
+          .then((res) => setCurrentUser(res.user))
+          .catch(() => {
+            window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+          });
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
@@ -61,8 +92,51 @@ export function App() {
   }, [refreshAll]);
 
   const handleLaunchFromCover = (target?: "overview" | "datasets" | "methodology") => {
-    setActivePage(target || "overview");
-    setShowCover(false);
+    const nextPage = target || "overview";
+    setPendingPage(nextPage);
+    if (currentUser || isGuest || nextPage === "methodology") {
+      setActivePage(nextPage);
+      setView("dashboard");
+    } else {
+      setView("login");
+    }
+  };
+
+  const handleAuthenticated = (token: string, user: AuthUser) => {
+    try {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setIsGuest(false);
+    setCurrentUser(user);
+    setActivePage(pendingPage);
+    setView("dashboard");
+  };
+
+  const handleContinueAsGuest = () => {
+    try {
+      window.localStorage.setItem(GUEST_STORAGE_KEY, "true");
+    } catch {
+      // Ignore storage errors
+    }
+    setIsGuest(true);
+    setActivePage(pendingPage);
+    setView("dashboard");
+  };
+
+  const handleSignOut = () => {
+    api.logout().catch(() => {});
+    try {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setCurrentUser(null);
+    setIsGuest(false);
+    setView("login");
   };
 
   const handleQuickGenerate = async () => {
@@ -97,8 +171,25 @@ export function App() {
     await refreshAll();
   };
 
-  if (showCover) {
-    return <LandingHero overview={overview} onLaunch={handleLaunchFromCover} />;
+  if (view === "cover") {
+    return (
+      <LandingHero
+        overview={overview}
+        currentUser={currentUser}
+        onLaunch={handleLaunchFromCover}
+        onOpenLogin={() => setView("login")}
+      />
+    );
+  }
+
+  if (view === "login") {
+    return (
+      <LoginPage
+        onAuthenticated={handleAuthenticated}
+        onContinueAsGuest={handleContinueAsGuest}
+        onBackToCover={() => setView("cover")}
+      />
+    );
   }
 
   return (
@@ -106,9 +197,13 @@ export function App() {
       <SidebarNav
         activePage={activePage}
         onSelectPage={setActivePage}
-        onBackToCover={() => setShowCover(true)}
+        onBackToCover={() => setView("cover")}
         apiKeyConfigured={health?.api_key_configured ?? false}
         defaultModel={health?.default_model ?? "gemini-3.5-flash-lite"}
+        currentUser={currentUser}
+        isGuest={isGuest}
+        onSignOut={handleSignOut}
+        onOpenLogin={() => setView("login")}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
       />
