@@ -63,7 +63,7 @@ Uniqueness validators guarantee no ties exist for extrema or step-increase queri
 
 ## 10. AI Model Evaluation
 
-`backend/model_evaluator.py` interfaces with the official `google-genai` SDK (`genai.Client`). It loads the PNG image with Pillow and prompts the selected Gemini model (`gemini-2.5-flash` default, or `gemini-2.5-pro`, `gemini-2.0-flash`, `gemini-2.5-flash-lite`, or custom model ID) using a structured 2-line format (`ANSWER:` / `REASONING:`) at configurable temperature (default `0.0`). Latency is measured via `time.perf_counter()`. Missing API keys raise `MissingApiKeyError` cleanly without pretending an evaluation occurred.
+`backend/model_evaluator.py` interfaces with the official `google-genai` SDK (`genai.Client`). It loads the PNG image with Pillow and prompts the selected Gemini model (`gemini-3.5-flash-lite` default, or `gemini-3.5-flash`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, dynamically discovered models, or custom model ID) using a structured 2-line format (`ANSWER:` / `REASONING:`) at configurable temperature (default `0.0`). Latency is measured via `time.perf_counter()`. Missing API keys raise `MissingApiKeyError` cleanly without pretending an evaluation occurred.
 
 ## 11. Metrics
 

@@ -107,7 +107,7 @@ class GenerateBenchmarkRequest(BaseModel):
 
 class EvaluationConfig(BaseModel):
     batch_id: str | None = None
-    model_name: str = "gemini-2.5-flash"
+    model_name: str = "gemini-3.5-flash-lite"
     question_ids: list[str] | None = None
     max_questions: int | None = Field(default=None, ge=1, le=500)
     temperature: float = Field(default=0.0, ge=0.0, le=1.0)

@@ -27,6 +27,17 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getHealth: () => requestJson<HealthResponse>("/api/health"),
+  listModels: (sessionApiKey?: string) => {
+    const headers: Record<string, string> = {};
+    if (sessionApiKey && sessionApiKey.trim()) {
+      headers["X-Gemini-Api-Key"] = sessionApiKey.trim();
+    }
+    return requestJson<{
+      source: string;
+      default_model: string;
+      models: { id: string; label: string; description: string }[];
+    }>("/api/models", { headers });
+  },
   getOverview: () => requestJson<OverviewResponse>("/api/overview"),
   listBatches: () => requestJson<BatchSummary[]>("/api/batches"),
   getBatch: (batchId: string) => requestJson<DatasetBatch>(`/api/batches/${encodeURIComponent(batchId)}`),

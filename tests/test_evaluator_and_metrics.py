@@ -61,7 +61,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
 
     ok_res = evaluate_single_question(
         client=_FakeClient(f"ANSWER: {gt0_ans}\nREASONING: Seen directly."),
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.5-flash-lite",
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
@@ -72,7 +72,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
 
     err_res = evaluate_single_question(
         client=_FakeClient("raise"),
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.5-flash-lite",
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
@@ -83,7 +83,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
 
     empty_res = evaluate_single_question(
         client=_FakeClient("empty"),
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.5-flash-lite",
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
@@ -159,11 +159,11 @@ def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
     run = BenchmarkRun(
         run_id="run_test_001",
         batch_id="batch_test_001",
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.5-flash-lite",
         status="completed_with_errors",
         created_at="2026-12-06T00:00:00Z",
         completed_at="2026-12-06T00:01:00Z",
-        config={"model_name": "gemini-2.5-flash"},
+        config={"model_name": "gemini-3.5-flash-lite"},
         total_questions=3,
         completed_questions=3,
         results=results,

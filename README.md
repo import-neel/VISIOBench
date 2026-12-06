@@ -116,7 +116,7 @@ Open **`http://localhost:8000`** in your browser.
 
 1. **Generate Datasets:** Open **Dataset Generation**, select chart types (`bar`, `line`, `grouped_bar`, `pie`, `scatter`), number of charts, complexity (`low`, `medium`, `high`), and a random seed, then click **Generate**. Charts PNGs are saved under `data/generated_charts/`, datasets under `data/datasets/`, and verifiable questions under `data/questions/`.
 2. **Inspect Ground Truth:** Open **Dataset Explorer** to inspect each PNG alongside its structured table and deterministic Python computation traces.
-3. **Run AI Evaluation:** Open **Model Evaluation**, select a dataset batch and Gemini model (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`, `gemini-2.5-flash-lite`, or custom ID), and click **Run Benchmark**.
+3. **Run AI Evaluation:** Open **Model Evaluation**, select a dataset batch and Gemini model (`gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, or discover/enter custom ID), and click **Run Benchmark**.
 4. **Interpret Results & Failures:**
    - **Accuracy** = `Correct / (Correct + Incorrect)`. API errors and empty responses are reported separately and never counted as incorrect reasoning answers.
    - **Failure Analysis** displays every mismatched chart image, expected ground truth, parsed answer, full raw response, and mismatch diagnosis.

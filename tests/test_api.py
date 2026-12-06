@@ -77,10 +77,14 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     # 4. Evaluation without API key returns clear 400 error
     no_key = client.post(
         "/api/evaluations/run",
-        json={"batch_id": batch_id, "model_name": "gemini-2.5-flash", "max_questions": 2},
+        json={"batch_id": batch_id, "model_name": "gemini-3.5-flash-lite", "max_questions": 2},
     )
     assert no_key.status_code == 400
     assert "GEMINI_API_KEY" in no_key.json()["detail"]
+
+    models_resp = client.get("/api/models")
+    assert models_resp.status_code == 200
+    assert models_resp.json()["default_model"] == "gemini-3.5-flash-lite"
 
     # 5. Mock GenAI client and run evaluation with session header key
     class _FakeGenClient:
@@ -98,7 +102,7 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
         headers={"X-Gemini-Api-Key": "fake_session_key"},
         json={
             "batch_id": batch_id,
-            "model_name": "gemini-2.5-flash",
+            "model_name": "gemini-3.5-flash-lite",
             "max_questions": 2,
             "request_delay_ms": 0,
         },

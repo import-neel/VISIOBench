@@ -108,7 +108,7 @@ export function App() {
         onSelectPage={setActivePage}
         onBackToCover={() => setShowCover(true)}
         apiKeyConfigured={health?.api_key_configured ?? false}
-        defaultModel={health?.default_model ?? "gemini-2.5-flash"}
+        defaultModel={health?.default_model ?? "gemini-3.5-flash-lite"}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
       />

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, KeyRound, Play, Terminal } from "lucide-react";
+import { AlertCircle, CheckCircle2, KeyRound, Play, RefreshCw, Terminal } from "lucide-react";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import type { BatchSummary, BenchmarkRun, HealthResponse } from "../types";
@@ -16,7 +16,9 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   onRunCompleted,
 }) => {
   const [selectedBatchId, setSelectedBatchId] = useState<string>(batches[0]?.batch_id ?? "");
-  const [modelName, setModelName] = useState<string>(health?.default_model ?? "gemini-2.5-flash");
+  const [modelName, setModelName] = useState<string>(health?.default_model ?? "gemini-3.5-flash-lite");
+  const [modelOptions, setModelOptions] = useState(health?.suggested_models ?? []);
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [customModel, setCustomModel] = useState<string>("");
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
   const [temperature, setTemperature] = useState<number>(0.0);
@@ -31,6 +33,32 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
       setSelectedBatchId(batches[0].batch_id);
     }
   }, [batches, selectedBatchId]);
+
+  useEffect(() => {
+    if (health?.suggested_models?.length && modelOptions.length === 0) {
+      setModelOptions(health.suggested_models);
+    }
+    if (health?.default_model) {
+      setModelName((prev) => prev || health.default_model);
+    }
+  }, [health, modelOptions.length]);
+
+  const handleRefreshModels = async () => {
+    setRefreshingModels(true);
+    try {
+      const resp = await api.listModels(sessionApiKey);
+      if (resp.models.length > 0) {
+        setModelOptions(resp.models);
+        if (!resp.models.some((m) => m.id === modelName)) {
+          setModelName(resp.models[0].id);
+        }
+      }
+    } catch {
+      // Fallback gracefully to preset models
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
 
   useEffect(() => {
     if (!activeRun || activeRun.status !== "running") return;
@@ -186,15 +214,26 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-              Gemini Model
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
+                Gemini Model
+              </label>
+              <button
+                type="button"
+                onClick={handleRefreshModels}
+                disabled={refreshingModels}
+                className="inline-flex items-center gap-1 font-mono-tech text-[10px] text-[#A3E635] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${refreshingModels ? "animate-spin" : ""}`} />
+                Discover Live
+              </button>
+            </div>
             <select
               value={modelName}
               onChange={(e) => setModelName(e.target.value)}
               className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
             >
-              {(health?.suggested_models ?? []).map((m) => (
+              {(modelOptions.length > 0 ? modelOptions : health?.suggested_models ?? []).map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label} ({m.id})
                 </option>
@@ -208,7 +247,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             </label>
             <input
               type="text"
-              placeholder="e.g. gemini-2.5-pro"
+              placeholder="e.g. gemini-3.5-flash-lite"
               value={customModel}
               onChange={(e) => setCustomModel(e.target.value)}
               className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"

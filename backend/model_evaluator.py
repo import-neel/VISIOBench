@@ -44,6 +44,31 @@ def create_genai_client(api_key: str) -> Any:
     return genai.Client(api_key=api_key)
 
 
+def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
+    """Query Google Gen AI SDK for active multimodal generateContent models."""
+    client = create_genai_client(api_key)
+    discovered: list[dict[str, str]] = []
+    for model in client.models.list():
+        raw_name = getattr(model, "name", "") or ""
+        model_id = raw_name.removeprefix("models/")
+        lower = model_id.lower()
+        actions = getattr(model, "supported_actions", None) or []
+        if "gemini" not in lower:
+            continue
+        if actions and "generateContent" not in actions:
+            continue
+        if any(skip in lower for skip in ("embedding", "-image", "nano-banana", "2.5-flash", "2.5-pro", "2.0-")):
+            continue
+        discovered.append(
+            {
+                "id": model_id,
+                "label": getattr(model, "display_name", None) or model_id,
+                "description": "Live model discovered via Google Gen AI SDK",
+            }
+        )
+    return discovered
+
+
 def evaluate_single_question(
     client: Any,
     model_name: str,
@@ -86,7 +111,7 @@ def evaluate_single_question(
 
         config = types.GenerateContentConfig(
             temperature=temperature,
-            max_output_tokens=256,
+            max_output_tokens=1024,
         )
         response = client.models.generate_content(
             model=model_name,

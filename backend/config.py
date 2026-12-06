@@ -29,27 +29,27 @@ QUESTION_CATEGORIES = (
     "trend_interpretation",
 )
 
-DEFAULT_MODEL = os.getenv("VISIOBENCH_DEFAULT_MODEL", "gemini-2.5-flash")
+DEFAULT_MODEL = os.getenv("VISIOBENCH_DEFAULT_MODEL", "gemini-3.5-flash-lite")
 
 SUGGESTED_MODELS = [
     {
-        "id": "gemini-2.5-flash",
-        "label": "Gemini 2.5 Flash",
-        "description": "Fast, balanced multimodal reasoning model (Recommended default)",
+        "id": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite",
+        "description": "Fast, current-generation multimodal model (Recommended default)",
     },
     {
-        "id": "gemini-2.5-pro",
-        "label": "Gemini 2.5 Pro",
-        "description": "High-capability reasoning model for dense visual charts",
+        "id": "gemini-3.5-flash",
+        "label": "Gemini 3.5 Flash",
+        "description": "Balanced multimodal vision-reasoning model",
     },
     {
-        "id": "gemini-2.0-flash",
-        "label": "Gemini 2.0 Flash",
-        "description": "Low-latency baseline vision-language model",
+        "id": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash",
+        "description": "Higher-capability Flash tier for dense visual charts",
     },
     {
-        "id": "gemini-2.5-flash-lite",
-        "label": "Gemini 2.5 Flash-Lite",
-        "description": "Ultra-fast lightweight model for throughput comparisons",
+        "id": "gemini-3.1-flash-lite",
+        "label": "Gemini 3.1 Flash-Lite",
+        "description": "Lightweight multimodal baseline for throughput comparisons",
     },
 ]

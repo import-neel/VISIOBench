@@ -35,7 +35,7 @@
 - **Actions:**
   1. Click **Model Evaluation** in the sidebar.
   2. Point out the API Key status panel (`GEMINI_API_KEY` via `.env` or secure session key input).
-  3. Select the batch, select `gemini-2.5-flash`, set Max Questions to `10` (for quick live demo), and click **Run Benchmark**.
+  3. Select the batch, select `gemini-3.5-flash-lite`, set Max Questions to `10` (for quick live demo), and click **Run Benchmark**.
   4. Wait a few seconds as the live progress bar and per-question latency table populate.
   *(Fallback if offline/without key during recording: explain the missing-key guard and show how session keys or `.env` configuration work, or trigger a quick test run if key is loaded.)*
 - **Narration:**

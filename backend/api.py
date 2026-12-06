@@ -30,6 +30,7 @@ from backend.model_evaluator import (
     MissingApiKeyError,
     create_genai_client,
     evaluate_single_question,
+    list_available_vision_models,
     resolve_api_key,
 )
 from backend.models import (
@@ -171,6 +172,30 @@ def get_health() -> dict[str, Any]:
             "runs": len(runs),
         },
     }
+
+
+@app.get("/api/models")
+def api_list_models(x_gemini_api_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """Return suggested models plus live-discovered Gemini models when an API key is available."""
+    try:
+        key = resolve_api_key(x_gemini_api_key)
+        live = list_available_vision_models(key)
+        if live:
+            suggested_ids = {m["id"]: m for m in SUGGESTED_MODELS}
+            merged: list[dict[str, str]] = []
+            seen: set[str] = set()
+            for preset in SUGGESTED_MODELS:
+                if any(item["id"] == preset["id"] for item in live):
+                    merged.append(preset)
+                    seen.add(preset["id"])
+            for item in live:
+                if item["id"] not in seen:
+                    merged.append(suggested_ids.get(item["id"], item))
+                    seen.add(item["id"])
+            return {"source": "live", "default_model": DEFAULT_MODEL, "models": merged}
+    except Exception:
+        pass
+    return {"source": "preset", "default_model": DEFAULT_MODEL, "models": SUGGESTED_MODELS}
 
 
 @app.get("/api/overview")
