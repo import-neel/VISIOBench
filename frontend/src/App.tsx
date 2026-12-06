@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, TOKEN_STORAGE_KEY } from "./api/client";
+import { AuthModal } from "./components/AuthModal";
 import { LandingHero } from "./components/LandingHero";
 import { SidebarNav, type PageId } from "./components/SidebarNav";
 import { DatasetExplorerPage } from "./pages/DatasetExplorerPage";
 import { DatasetGenerationPage } from "./pages/DatasetGenerationPage";
 import { FailureAnalysisPage } from "./pages/FailureAnalysisPage";
-import { LoginPage } from "./pages/LoginPage";
 import { MethodologyPage } from "./pages/MethodologyPage";
 import { ModelEvaluationPage } from "./pages/ModelEvaluationPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -20,22 +20,16 @@ import type {
   RunSummary,
 } from "./types";
 
-const GUEST_STORAGE_KEY = "visiobench_guest_mode";
-
 export function App() {
-  const [view, setView] = useState<"cover" | "login" | "dashboard">("cover");
+  const [view, setView] = useState<"cover" | "dashboard">("cover");
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<"login" | "register">("login");
   const [pendingPage, setPendingPage] = useState<PageId>("overview");
   const [activePage, setActivePage] = useState<PageId>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [isGuest, setIsGuest] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(GUEST_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
+  const [isGuest, setIsGuest] = useState<boolean>(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -106,24 +100,26 @@ export function App() {
   const handleLaunchFromCover = (target?: "overview" | "datasets" | "methodology") => {
     const nextPage = target || "overview";
     setPendingPage(nextPage);
-    if (currentUser || isGuest || nextPage === "methodology") {
+    if (currentUser || isGuest) {
       setActivePage(nextPage);
       setView("dashboard");
     } else {
-      setView("login");
+      // Always pop Sign In / Create Account modal when trying to enter without signing in
+      setAuthModalMode("login");
+      setAuthModalOpen(true);
     }
   };
 
   const handleAuthenticated = async (token: string, user: AuthUser) => {
     try {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      window.localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
     clearClientWorkspaceState();
     setIsGuest(false);
     setCurrentUser(user);
+    setAuthModalOpen(false);
     setActivePage(pendingPage);
     setView("dashboard");
     await refreshAll();
@@ -132,13 +128,13 @@ export function App() {
   const handleContinueAsGuest = async () => {
     try {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-      window.localStorage.setItem(GUEST_STORAGE_KEY, "true");
     } catch {
       // Ignore storage errors
     }
     clearClientWorkspaceState();
     setCurrentUser(null);
     setIsGuest(true);
+    setAuthModalOpen(false);
     setActivePage(pendingPage);
     setView("dashboard");
     await refreshAll();
@@ -148,14 +144,15 @@ export function App() {
     api.logout().catch(() => {});
     try {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-      window.localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
     clearClientWorkspaceState();
     setCurrentUser(null);
     setIsGuest(false);
-    setView("login");
+    setView("cover");
+    setAuthModalMode("login");
+    setAuthModalOpen(true);
     await refreshAll();
   };
 
@@ -204,76 +201,82 @@ export function App() {
     await refreshAll();
   };
 
-  if (view === "cover") {
-    return (
-      <LandingHero
-        overview={overview}
-        currentUser={currentUser}
-        onLaunch={handleLaunchFromCover}
-        onOpenLogin={() => setView("login")}
-      />
-    );
-  }
+  return (
+    <>
+      {view === "cover" ? (
+        <LandingHero
+          overview={overview}
+          currentUser={currentUser}
+          onLaunch={handleLaunchFromCover}
+          onOpenLogin={() => {
+            setPendingPage("overview");
+            setAuthModalMode("login");
+            setAuthModalOpen(true);
+          }}
+        />
+      ) : (
+        <div className="min-h-screen bg-[#050505] text-[#F5F5F5] flex flex-col lg:flex-row">
+          <SidebarNav
+            activePage={activePage}
+            onSelectPage={setActivePage}
+            onBackToCover={() => setView("cover")}
+            apiKeyConfigured={health?.api_key_configured ?? false}
+            defaultModel={health?.default_model ?? "gemini-3.5-flash-lite"}
+            currentUser={currentUser}
+            isGuest={isGuest}
+            onSignOut={handleSignOut}
+            onOpenLogin={() => {
+              setPendingPage(activePage);
+              setAuthModalMode("login");
+              setAuthModalOpen(true);
+            }}
+            mobileOpen={mobileOpen}
+            setMobileOpen={setMobileOpen}
+          />
 
-  if (view === "login") {
-    return (
-      <LoginPage
+          <main className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
+            {activePage === "overview" && (
+              <OverviewPage
+                overview={overview}
+                loading={loading}
+                onNavigate={setActivePage}
+                onQuickGenerate={handleQuickGenerate}
+                generatingQuick={generatingQuick}
+                onResetWorkspace={handleResetWorkspace}
+                resettingWorkspace={resettingWorkspace}
+              />
+            )}
+            {activePage === "datasets" && (
+              <DatasetGenerationPage
+                onBatchCreated={handleBatchCreated}
+                latestBatch={latestBatch}
+              />
+            )}
+            {activePage === "evaluate" && (
+              <ModelEvaluationPage
+                health={health}
+                batches={batches}
+                onRunCompleted={handleRunCompleted}
+              />
+            )}
+            {activePage === "results" && (
+              <ResultsPage runs={runs} initialRunId={selectedRunId} />
+            )}
+            {activePage === "failures" && <FailureAnalysisPage runs={runs} />}
+            {activePage === "explorer" && <DatasetExplorerPage batches={batches} />}
+            {activePage === "methodology" && <MethodologyPage />}
+          </main>
+        </div>
+      )}
+
+      <AuthModal
+        open={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
         onContinueAsGuest={handleContinueAsGuest}
-        onBackToCover={() => setView("cover")}
       />
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-[#050505] text-[#F5F5F5] flex flex-col lg:flex-row">
-      <SidebarNav
-        activePage={activePage}
-        onSelectPage={setActivePage}
-        onBackToCover={() => setView("cover")}
-        apiKeyConfigured={health?.api_key_configured ?? false}
-        defaultModel={health?.default_model ?? "gemini-3.5-flash-lite"}
-        currentUser={currentUser}
-        isGuest={isGuest}
-        onSignOut={handleSignOut}
-        onOpenLogin={() => setView("login")}
-        mobileOpen={mobileOpen}
-        setMobileOpen={setMobileOpen}
-      />
-
-      <main className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
-        {activePage === "overview" && (
-          <OverviewPage
-            overview={overview}
-            loading={loading}
-            onNavigate={setActivePage}
-            onQuickGenerate={handleQuickGenerate}
-            generatingQuick={generatingQuick}
-            onResetWorkspace={handleResetWorkspace}
-            resettingWorkspace={resettingWorkspace}
-          />
-        )}
-        {activePage === "datasets" && (
-          <DatasetGenerationPage
-            onBatchCreated={handleBatchCreated}
-            latestBatch={latestBatch}
-          />
-        )}
-        {activePage === "evaluate" && (
-          <ModelEvaluationPage
-            health={health}
-            batches={batches}
-            onRunCompleted={handleRunCompleted}
-          />
-        )}
-        {activePage === "results" && (
-          <ResultsPage runs={runs} initialRunId={selectedRunId} />
-        )}
-        {activePage === "failures" && <FailureAnalysisPage runs={runs} />}
-        {activePage === "explorer" && <DatasetExplorerPage batches={batches} />}
-        {activePage === "methodology" && <MethodologyPage />}
-      </main>
-    </div>
+    </>
   );
 }
 
