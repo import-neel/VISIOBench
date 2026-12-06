@@ -1,7 +1,6 @@
 # VISIOBENCH Technical Report
 **Automated Visual Reasoning Benchmark Platform for Multimodal AI Models**
-*Hackathon Track 2: Visual Problem & Model Evaluation*
-*Team: Abdeali, Farhan, Neelavo, Shaurya*
+*Authors: Shaurya, Neelavo, Farhan, Badri*
 
 ---
 

@@ -11,7 +11,7 @@
 - **Screen:** `http://localhost:8000/` (Landing Hero).
 - **Actions:** Move the mouse around the dark canvas to highlight the interactive chart/math hover backdrop, tilt the central `"Visual Intelligence, Measured."` card, toggle between **Dark** and **Light** mode in the top bar, and click **Launch Benchmark** to show the Sign In / Create Account / Guest Demo modal.
 - **Narration:**
-  > "Multimodal models are increasingly trusted to read financial charts and telemetry dashboards, yet measuring true visual accuracy without dataset contamination or LLM self-grading bias is difficult. Meet VISIOBENCH—an automated visual reasoning benchmark platform built for Track 2."
+  > "Multimodal models are increasingly trusted to read financial charts and telemetry dashboards, yet measuring true visual accuracy without dataset contamination or LLM self-grading bias is difficult. Meet VISIOBENCH—an automated visual reasoning benchmark platform."
 
 ## Segment 2 — Workbench Overview & Isolated Workspaces (`0:40 – 1:15`)
 - **Actions:** Enter as Guest or create a fresh user account to show clean isolated records. Highlight the KPI cards, End-to-End Pipeline stages, and hover backdrop visible across every section.

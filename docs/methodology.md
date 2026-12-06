@@ -2,7 +2,7 @@
 
 ## 1. Benchmark Design Principles
 
-VISIOBENCH is built around three core principles for Track 2 (Visual Problem & Model Evaluation):
+VISIOBENCH is built around three core design principles for visual problem and model evaluation:
 
 1. **Zero Data Contamination:** Datasets are generated procedurally on demand from configurable seeds rather than scraped from static public corpora.
 2. **Ground-Truth Independence:** Expected answers are computed directly from the underlying Pandas/NumPy data structures and explicit machine-readable question specifications (`spec`), completely isolated from any AI model.
