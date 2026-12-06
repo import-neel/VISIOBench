@@ -65,18 +65,28 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = parent.clientWidth;
       const h = parent.clientHeight;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
+      if (w <= 0 || h <= 0) return;
+      const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const safeDpr = h * baseDpr > 8192 ? Math.max(1, 8192 / h) : baseDpr;
+      canvas.width = Math.floor(w * safeDpr);
+      canvas.height = Math.floor(h * safeDpr);
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(safeDpr, 0, 0, safeDpr, 0, 0);
     };
 
     resize();
     window.addEventListener("resize", resize);
+    const parentEl = canvas.parentElement;
+    const ro =
+      typeof ResizeObserver !== "undefined" && parentEl
+        ? new ResizeObserver(() => resize())
+        : null;
+    if (ro && parentEl) {
+      ro.observe(parentEl);
+    }
 
     const spawnAt = (x: number, y: number, now: number) => {
       const kinds: SpawnedElement["kind"][] = [
@@ -205,7 +215,9 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
         ctx.stroke();
 
         // Trend line
-        ctx.strokeStyle = `rgba(163, 230, 53, ${alpha * 0.65})`;
+        ctx.strokeStyle = isLight
+          ? `rgba(77, 124, 15, ${Math.min(0.75, alpha * 1.4)})`
+          : `rgba(163, 230, 53, ${alpha * 0.65})`;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(-w / 2 + 6, h / 2 - 8);
@@ -236,7 +248,11 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
           ctx.lineWidth = 1.1;
           ctx.fillStyle =
             idx === 0
-              ? `rgba(163, 230, 53, ${alpha * 0.35})`
+              ? isLight
+                ? `rgba(77, 124, 15, ${alpha * 0.35})`
+                : `rgba(163, 230, 53, ${alpha * 0.35})`
+              : isLight
+              ? `rgba(24, 24, 27, ${alpha * (0.08 + idx * 0.05)})`
               : `rgba(255, 255, 255, ${alpha * (0.08 + idx * 0.06)})`;
           ctx.fill();
           ctx.stroke();
@@ -348,6 +364,7 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
     return () => {
       window.cancelAnimationFrame(animId);
       window.removeEventListener("resize", resize);
+      if (ro) ro.disconnect();
     };
   }, []);
 

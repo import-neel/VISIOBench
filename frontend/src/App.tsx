@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, TOKEN_STORAGE_KEY } from "./api/client";
 import { AuthModal } from "./components/AuthModal";
+import { InteractiveChartBackdrop } from "./components/InteractiveChartBackdrop";
 import { LandingHero } from "./components/LandingHero";
 import { SidebarNav, type PageId } from "./components/SidebarNav";
 import { ThemeToggle, type ThemeMode } from "./components/ThemeToggle";
@@ -58,6 +59,23 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [generatingQuick, setGeneratingQuick] = useState(false);
   const [resettingWorkspace, setResettingWorkspace] = useState(false);
+  const workbenchStageRef = useRef<HTMLDivElement | null>(null);
+  const [workbenchMouse, setWorkbenchMouse] = useState({ x: 0, y: 0, active: false });
+
+  const handleWorkbenchMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const stage = workbenchStageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    setWorkbenchMouse({
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      active: true,
+    });
+  };
+
+  const handleWorkbenchMouseLeave = () => {
+    setWorkbenchMouse((prev) => ({ ...prev, active: false }));
+  };
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
@@ -257,15 +275,23 @@ export function App() {
             setMobileOpen={setMobileOpen}
           />
 
-          <div className="flex-1 min-w-0 flex flex-col">
-            <header className="hidden lg:flex items-center justify-between border-b border-[#1A1A1A] bg-[#070707] px-10 py-3">
+          <div
+            ref={workbenchStageRef}
+            onMouseMove={handleWorkbenchMouseMove}
+            onMouseLeave={handleWorkbenchMouseLeave}
+            className="relative flex-1 min-w-0 flex flex-col bg-[#050505] overflow-clip"
+          >
+            {/* Interactive graphs, charts & math pop-up backdrop across every section */}
+            <InteractiveChartBackdrop mousePos={workbenchMouse} theme={theme} />
+
+            <header className="relative z-10 hidden lg:flex items-center justify-between border-b border-[#1A1A1A] bg-[#070707] px-10 py-3">
               <span className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#656565]">
                 VISIOBENCH // {activePage.toUpperCase()}
               </span>
               <ThemeToggle theme={theme} onChangeTheme={setTheme} />
             </header>
 
-            <main className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
+            <main className="relative z-10 flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
             {activePage === "overview" && (
               <OverviewPage
                 overview={overview}
