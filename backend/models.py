@@ -107,11 +107,12 @@ class GenerateBenchmarkRequest(BaseModel):
 
 class EvaluationConfig(BaseModel):
     batch_id: str | None = None
+    provider: Literal["auto", "gemini", "openai"] = "auto"
     model_name: str = "gemini-3.5-flash-lite"
     question_ids: list[str] | None = None
     max_questions: int | None = Field(default=None, ge=1, le=500)
     temperature: float = Field(default=0.0, ge=0.0, le=1.0)
-    request_delay_ms: int = Field(default=150, ge=0, le=10000)
+    request_delay_ms: int = Field(default=500, ge=0, le=10000)
 
 
 class QuestionEvaluationResult(BaseModel):
@@ -200,6 +201,7 @@ class BenchmarkMetrics(BaseModel):
 class BenchmarkRun(BaseModel):
     run_id: str
     batch_id: str
+    provider: str = "gemini"
     model_name: str
     status: Literal["running", "completed", "completed_with_errors", "failed"]
     created_at: str

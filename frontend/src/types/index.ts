@@ -180,6 +180,7 @@ export interface BenchmarkMetrics {
 export interface BenchmarkRun {
   run_id: string;
   batch_id: string;
+  provider?: string;
   model_name: string;
   status: "running" | "completed" | "completed_with_errors" | "failed";
   created_at: string;
@@ -195,6 +196,7 @@ export interface BenchmarkRun {
 export interface RunSummary {
   run_id: string;
   batch_id: string;
+  provider?: string;
   model_name: string;
   status: string;
   created_at: string;
@@ -209,11 +211,22 @@ export interface RunSummary {
   avg_latency_ms: number | null;
 }
 
+export interface ModelOption {
+  id: string;
+  label: string;
+  description: string;
+  provider?: string;
+}
+
 export interface HealthResponse {
   status: string;
   api_key_configured: boolean;
+  gemini_api_key_configured?: boolean;
+  openai_api_key_configured?: boolean;
   default_model: string;
-  suggested_models: { id: string; label: string; description: string }[];
+  default_openai_model?: string;
+  suggested_models: ModelOption[];
+  suggested_openai_models?: ModelOption[];
   supported_chart_types: ChartType[];
   supported_complexities: ComplexityLevel[];
   totals: {

@@ -28,18 +28,24 @@ from backend.config import (
     DATA_DIR,
     DATASETS_DIR,
     DEFAULT_MODEL,
+    DEFAULT_OPENAI_MODEL,
     FRONTEND_DIST_DIR,
     QUESTIONS_DIR,
     RESULTS_DIR,
     SUGGESTED_MODELS,
+    SUGGESTED_OPENAI_MODELS,
     SUPPORTED_CHART_TYPES,
     SUPPORTED_COMPLEXITIES,
 )
 from backend.metrics import compute_metrics
 from backend.model_evaluator import (
     MissingApiKeyError,
+    ProviderName,
     create_genai_client,
+    create_openai_client,
     evaluate_single_question,
+    infer_provider,
+    list_available_openai_models,
     list_available_vision_models,
     resolve_api_key,
 )
@@ -85,6 +91,10 @@ _ACTIVE_RUNS: dict[str, tuple[str, BenchmarkRun]] = {}
 
 def _is_env_api_key_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
+
+
+def _is_openai_env_key_configured() -> bool:
+    return bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
 def _resolve_workspace(
@@ -135,10 +145,11 @@ def _execute_evaluation_run(
     run_id: str,
     ws: WorkspacePaths,
     config: EvaluationConfig,
+    provider: ProviderName,
     api_key: str,
     client_override: Any = None,
 ) -> None:
-    """Background worker that evaluates selected questions against Gemini Vision."""
+    """Background worker that evaluates selected questions against Gemini or OpenAI ChatGPT."""
     batch = (
         load_batch(config.batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
         if config.batch_id
@@ -162,7 +173,12 @@ def _execute_evaluation_run(
         questions = questions[: config.max_questions]
 
     datasets_by_id = {d.chart_id: d for d in batch.datasets}
-    client = client_override or create_genai_client(api_key)
+    if client_override is not None:
+        client = client_override
+    elif provider == "openai":
+        client = create_openai_client(api_key)
+    else:
+        client = create_genai_client(api_key)
     results: list[QuestionEvaluationResult] = []
 
     try:
@@ -175,6 +191,7 @@ def _execute_evaluation_run(
                 dataset=ds,
                 charts_dir=ws.charts_dir,
                 temperature=config.temperature,
+                provider=provider,
             )
             results.append(res)
             live_metrics = compute_metrics(results)
@@ -268,8 +285,12 @@ def get_health(authorization: str | None = Header(default=None)) -> dict[str, An
         "status": "ready",
         "workspace_id": ws.workspace_id,
         "api_key_configured": _is_env_api_key_configured(),
+        "gemini_api_key_configured": _is_env_api_key_configured(),
+        "openai_api_key_configured": _is_openai_env_key_configured(),
         "default_model": DEFAULT_MODEL,
+        "default_openai_model": DEFAULT_OPENAI_MODEL,
         "suggested_models": SUGGESTED_MODELS,
+        "suggested_openai_models": SUGGESTED_OPENAI_MODELS,
         "supported_chart_types": list(SUPPORTED_CHART_TYPES),
         "supported_complexities": list(SUPPORTED_COMPLEXITIES),
         "totals": {
@@ -282,16 +303,28 @@ def get_health(authorization: str | None = Header(default=None)) -> dict[str, An
 
 
 @app.get("/api/models")
-def api_list_models(x_gemini_api_key: str | None = Header(default=None)) -> dict[str, Any]:
-    """Return suggested models plus live-discovered Gemini models when an API key is available."""
+def api_list_models(
+    provider: str = Query(default="gemini"),
+    x_gemini_api_key: str | None = Header(default=None),
+    x_openai_api_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Return suggested models plus live-discovered models for Gemini or OpenAI ChatGPT."""
+    norm_provider: ProviderName = "openai" if provider.strip().lower() == "openai" else "gemini"
+    presets = SUGGESTED_OPENAI_MODELS if norm_provider == "openai" else SUGGESTED_MODELS
+    default_id = DEFAULT_OPENAI_MODEL if norm_provider == "openai" else DEFAULT_MODEL
+    header_key = x_openai_api_key if norm_provider == "openai" else x_gemini_api_key
     try:
-        key = resolve_api_key(x_gemini_api_key)
-        live = list_available_vision_models(key)
+        key = resolve_api_key(header_key, provider=norm_provider)
+        live = (
+            list_available_openai_models(key)
+            if norm_provider == "openai"
+            else list_available_vision_models(key)
+        )
         if live:
-            suggested_ids = {m["id"]: m for m in SUGGESTED_MODELS}
+            suggested_ids = {m["id"]: m for m in presets}
             merged: list[dict[str, str]] = []
             seen: set[str] = set()
-            for preset in SUGGESTED_MODELS:
+            for preset in presets:
                 if any(item["id"] == preset["id"] for item in live):
                     merged.append(preset)
                     seen.add(preset["id"])
@@ -299,10 +332,10 @@ def api_list_models(x_gemini_api_key: str | None = Header(default=None)) -> dict
                 if item["id"] not in seen:
                     merged.append(suggested_ids.get(item["id"], item))
                     seen.add(item["id"])
-            return {"source": "live", "default_model": DEFAULT_MODEL, "models": merged}
+            return {"source": "live", "provider": norm_provider, "default_model": default_id, "models": merged}
     except Exception:
         pass
-    return {"source": "preset", "default_model": DEFAULT_MODEL, "models": SUGGESTED_MODELS}
+    return {"source": "preset", "provider": norm_provider, "default_model": default_id, "models": presets}
 
 
 @app.get("/api/overview")
@@ -320,6 +353,7 @@ def get_overview(authorization: str | None = Header(default=None)) -> dict[str, 
         {
             "run_id": r.run_id,
             "batch_id": r.batch_id,
+            "provider": getattr(r, "provider", infer_provider(r.model_name)),
             "model_name": r.model_name,
             "status": r.status,
             "created_at": r.created_at,
@@ -459,6 +493,7 @@ def api_start_evaluation(
     config: EvaluationConfig,
     background_tasks: BackgroundTasks,
     x_gemini_api_key: str | None = Header(default=None),
+    x_openai_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     ws = _resolve_workspace(authorization)
@@ -473,12 +508,16 @@ def api_start_evaluation(
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{target_batch_id}' not found.")
 
+    active_provider = infer_provider(config.model_name, config.provider)
+    explicit_key = x_openai_api_key if active_provider == "openai" else x_gemini_api_key
     try:
-        resolved_key = resolve_api_key(x_gemini_api_key)
+        resolved_key = resolve_api_key(explicit_key, provider=active_provider)
     except MissingApiKeyError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    effective_config = config.model_copy(update={"batch_id": target_batch_id})
+    effective_config = config.model_copy(
+        update={"batch_id": target_batch_id, "provider": active_provider}
+    )
     questions = batch.questions
     if effective_config.question_ids:
         id_set = set(effective_config.question_ids)
@@ -494,6 +533,7 @@ def api_start_evaluation(
     run_obj = BenchmarkRun(
         run_id=run_id,
         batch_id=target_batch_id,
+        provider=active_provider,
         model_name=effective_config.model_name,
         status="running",
         created_at=now.isoformat(),
@@ -507,10 +547,13 @@ def api_start_evaluation(
     with _RUNS_LOCK:
         _ACTIVE_RUNS[run_id] = (ws.workspace_id, run_obj)
 
-    background_tasks.add_task(_execute_evaluation_run, run_id, ws, effective_config, resolved_key)
+    background_tasks.add_task(
+        _execute_evaluation_run, run_id, ws, effective_config, active_provider, resolved_key
+    )
     return {
         "run_id": run_id,
         "batch_id": target_batch_id,
+        "provider": active_provider,
         "model_name": effective_config.model_name,
         "status": "running",
         "total_questions": len(questions),
@@ -525,6 +568,7 @@ def api_list_evaluations(authorization: str | None = Header(default=None)) -> li
         {
             "run_id": r.run_id,
             "batch_id": r.batch_id,
+            "provider": getattr(r, "provider", infer_provider(r.model_name)),
             "model_name": r.model_name,
             "status": r.status,
             "created_at": r.created_at,

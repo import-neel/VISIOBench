@@ -1,21 +1,24 @@
-"""Real multimodal AI evaluation pipeline using the official Google Gen AI SDK."""
+"""Real multimodal AI evaluation pipeline supporting Google Gemini and OpenAI ChatGPT."""
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 from PIL import Image
 
 from backend.answer_checker import check_answer
 from backend.config import CHARTS_DIR, DEFAULT_MODEL
 from backend.models import DatasetRecord, QuestionBundleItem, QuestionEvaluationResult
 
+ProviderName = Literal["gemini", "openai"]
+
 
 class MissingApiKeyError(RuntimeError):
-    """Raised when GEMINI_API_KEY is not configured."""
+    """Raised when the required provider API key is not configured."""
 
 
 _EVALUATION_PROMPT_TEMPLATE = """You are being evaluated on visual chart understanding.
@@ -27,14 +30,31 @@ Respond using this exact 2-line format:
 ANSWER: <concise final value, label, or phrase only>
 REASONING: <1 concise sentence explaining what you observed in the chart>"""
 
+_RETRY_IN_RE = re.compile(r"retry\s*(?:in|delay['\":\s]+)\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
 
-def resolve_api_key(explicit_api_key: str | None = None) -> str:
-    """Resolve Gemini API key from explicit runtime override or environment variable."""
-    key = (explicit_api_key or "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
+
+def infer_provider(model_name: str, provider_hint: str = "auto") -> ProviderName:
+    """Resolve provider ('gemini' or 'openai') from explicit hint or model prefix."""
+    hint = (provider_hint or "auto").strip().lower()
+    if hint in ("gemini", "openai"):
+        return hint  # type: ignore[return-value]
+    lower = (model_name or "").strip().lower()
+    if lower.startswith(("gpt-", "o1", "o3", "o4", "chatgpt")):
+        return "openai"
+    return "gemini"
+
+
+def resolve_api_key(
+    explicit_api_key: str | None = None,
+    provider: ProviderName = "gemini",
+) -> str:
+    """Resolve provider API key from explicit runtime override or environment variable."""
+    env_name = "OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY"
+    key = (explicit_api_key or "").strip() or os.getenv(env_name, "").strip()
     if not key:
         raise MissingApiKeyError(
-            "GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in your environment or .env file, "
-            "or provide a temporary session key in the Model Evaluation settings."
+            f"{env_name} is not configured. Set {env_name} in your environment or .env file, "
+            f"or provide a temporary session key in the Model Evaluation settings."
         )
     return key
 
@@ -43,6 +63,18 @@ def create_genai_client(api_key: str) -> Any:
     """Create a Google Gen AI SDK client."""
     from google import genai
     return genai.Client(api_key=api_key)
+
+
+def create_openai_client(api_key: str) -> Any:
+    """Create an OpenAI Python SDK client."""
+    from openai import OpenAI
+    return OpenAI(api_key=api_key)
+
+
+def create_provider_client(provider: ProviderName, api_key: str) -> Any:
+    if provider == "openai":
+        return create_openai_client(api_key)
+    return create_genai_client(api_key)
 
 
 def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
@@ -64,17 +96,45 @@ def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
             {
                 "id": model_id,
                 "label": getattr(model, "display_name", None) or model_id,
-                "description": "Live model discovered via Google Gen AI SDK",
+                "description": "Live Gemini model discovered via Google Gen AI SDK",
+                "provider": "gemini",
             }
         )
     return discovered
 
 
-_RETRY_IN_RE = re.compile(r"retry\s*(?:in|delay['\":\s]+)\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+def list_available_openai_models(api_key: str) -> list[dict[str, str]]:
+    """Query OpenAI SDK for ChatGPT vision-capable models."""
+    client = create_openai_client(api_key)
+    discovered: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for model in client.models.list():
+        mid = getattr(model, "id", "") or ""
+        lower = mid.lower()
+        if not lower.startswith(("gpt-4o", "gpt-4.1", "gpt-5", "chatgpt-4o", "o3", "o4")):
+            continue
+        if any(
+            skip in lower
+            for skip in ("audio", "realtime", "transcribe", "tts", "search", "image", "instruct")
+        ):
+            continue
+        if mid in seen:
+            continue
+        seen.add(mid)
+        discovered.append(
+            {
+                "id": mid,
+                "label": f"ChatGPT {mid}",
+                "description": "Live OpenAI model discovered via OpenAI SDK",
+                "provider": "openai",
+            }
+        )
+    discovered.sort(key=lambda m: m["id"])
+    return discovered
 
 
 def _extract_retry_delay_seconds(error_text: str, fallback_s: float) -> float:
-    """Parse suggested retry wait from Gemini 429 error text when available."""
+    """Parse suggested retry wait from 429 error text when available."""
     match = _RETRY_IN_RE.search(error_text or "")
     if match:
         try:
@@ -83,6 +143,88 @@ def _extract_retry_delay_seconds(error_text: str, fallback_s: float) -> float:
         except ValueError:
             pass
     return fallback_s
+
+
+def _invoke_gemini(
+    client: Any,
+    model_name: str,
+    img_path: Path,
+    prompt: str,
+    temperature: float,
+) -> str:
+    from google.genai import types
+
+    with Image.open(img_path) as img:
+        img_copy = img.copy()
+
+    config = types.GenerateContentConfig(
+        temperature=temperature,
+        max_output_tokens=1024,
+    )
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[img_copy, prompt],
+        config=config,
+    )
+    return (getattr(response, "text", None) or "").strip()
+
+
+def _invoke_openai(
+    client: Any,
+    model_name: str,
+    img_path: Path,
+    prompt: str,
+    temperature: float,
+) -> str:
+    b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/png;base64,{b64}",
+                        "detail": "high",
+                    },
+                },
+            ],
+        }
+    ]
+    lower = model_name.lower()
+    is_reasoning_style = lower.startswith(("o1", "o3", "o4", "gpt-5"))
+    kwargs: dict[str, Any] = {
+        "model": model_name,
+        "messages": messages,
+    }
+    if is_reasoning_style:
+        kwargs["max_completion_tokens"] = 1024
+    else:
+        kwargs["max_tokens"] = 1024
+        kwargs["temperature"] = temperature
+
+    try:
+        response = client.chat.completions.create(**kwargs)
+    except Exception as exc:
+        # Some OpenAI reasoning models reject explicit temperature; retry once without it
+        if "temperature" in str(exc).lower() and "temperature" in kwargs:
+            kwargs.pop("temperature", None)
+            response = client.chat.completions.create(**kwargs)
+        else:
+            raise
+
+    choices = getattr(response, "choices", None) or []
+    if not choices:
+        return ""
+    msg = getattr(choices[0], "message", None)
+    content = getattr(msg, "content", None)
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [str(p.get("text", "")) for p in content if isinstance(p, dict)]
+        return "\n".join(parts).strip()
+    return ""
 
 
 def evaluate_single_question(
@@ -94,11 +236,13 @@ def evaluate_single_question(
     temperature: float = 0.0,
     max_retries: int = 3,
     retry_delay_s: float = 10.0,
+    provider: ProviderName | None = None,
 ) -> QuestionEvaluationResult:
-    """Send chart image + question to Gemini and score against independent ground truth."""
+    """Send chart image + question to Gemini or OpenAI ChatGPT and score against ground truth."""
     q = bundle_item.question
     gt = bundle_item.ground_truth
     img_path = charts_dir / (dataset.image_filename or f"{dataset.chart_id}.png")
+    active_provider = provider or infer_provider(model_name)
 
     if not img_path.exists():
         return QuestionEvaluationResult(
@@ -122,28 +266,23 @@ def evaluate_single_question(
     t0 = time.perf_counter()
 
     try:
-        from google.genai import types
-
-        with Image.open(img_path) as img:
-            img_copy = img.copy()
-
-        config = types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=1024,
-        )
-        response = None
+        raw_text = ""
         for attempt in range(max_retries + 1):
             try:
                 t0 = time.perf_counter()
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=[img_copy, prompt],
-                    config=config,
-                )
+                if active_provider == "openai":
+                    raw_text = _invoke_openai(client, model_name, img_path, prompt, temperature)
+                else:
+                    raw_text = _invoke_gemini(client, model_name, img_path, prompt, temperature)
                 break
             except Exception as exc:
                 msg = str(exc).upper()
-                is_transient = "429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg
+                is_transient = (
+                    "429" in msg
+                    or "RESOURCE_EXHAUSTED" in msg
+                    or "RATE_LIMIT" in msg
+                    or "503" in msg
+                )
                 if is_transient and attempt < max_retries:
                     fallback = retry_delay_s * (attempt + 1)
                     wait_s = _extract_retry_delay_seconds(str(exc), fallback)
@@ -152,7 +291,6 @@ def evaluate_single_question(
                 raise
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        raw_text = (getattr(response, "text", None) or "").strip()
 
         if not raw_text:
             return QuestionEvaluationResult(
@@ -231,12 +369,14 @@ def evaluate_batch(
     temperature: float = 0.0,
     request_delay_ms: int = 150,
     on_progress: Callable[[int, int, QuestionEvaluationResult], None] | None = None,
+    provider: ProviderName | None = None,
 ) -> list[QuestionEvaluationResult]:
     """Run multimodal evaluation over a list of questions sequentially with progress hooks."""
+    active_provider = provider or infer_provider(model_name)
     active_client = client
     if active_client is None:
-        resolved_key = resolve_api_key(api_key)
-        active_client = create_genai_client(resolved_key)
+        resolved_key = resolve_api_key(api_key, provider=active_provider)
+        active_client = create_provider_client(active_provider, resolved_key)
 
     results: list[QuestionEvaluationResult] = []
     total = len(questions)
@@ -249,6 +389,7 @@ def evaluate_batch(
             dataset=ds,
             charts_dir=charts_dir,
             temperature=temperature,
+            provider=active_provider,
         )
         results.append(res)
         if on_progress is not None:

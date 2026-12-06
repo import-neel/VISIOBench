@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, FileJson, FileSpreadsheet, FileText } from "lucide-react";
+import { FileJson, FileSpreadsheet, FileText } from "lucide-react";
 import { api } from "../api/client";
 import { MetricBar } from "../components/MetricBar";
 import { StatusBadge } from "../components/StatusBadge";
@@ -119,6 +119,65 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
         <div className="text-xs text-[#A0A0A0]">Loading evaluation metrics...</div>
       ) : (
         <>
+          {/* Multi-model comparison table when 2+ runs exist */}
+          {runs.length >= 2 && (
+            <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
+                  Model Comparison Across Runs
+                </h2>
+                <span className="font-mono-tech text-[10px] text-[#656565]">
+                  CLICK A ROW TO INSPECT
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#222222] font-mono-tech text-[10px] uppercase text-[#656565]">
+                      <th className="py-2 pr-3">Run ID</th>
+                      <th className="py-2 pr-3">Provider</th>
+                      <th className="py-2 pr-3">Model</th>
+                      <th className="py-2 pr-3">Batch</th>
+                      <th className="py-2 pr-3">Valid / Total</th>
+                      <th className="py-2 pr-3">Accuracy</th>
+                      <th className="py-2">Avg Latency</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1A1A1A]">
+                    {runs.slice(0, 8).map((r) => {
+                      const active = r.run_id === selectedRunId;
+                      return (
+                        <tr
+                          key={r.run_id}
+                          onClick={() => setSelectedRunId(r.run_id)}
+                          className={`cursor-pointer transition-colors ${
+                            active ? "bg-[#171717]" : "hover:bg-[#161616]/60"
+                          }`}
+                        >
+                          <td className="py-2.5 pr-3 font-mono-tech text-[#E5E5E5]">{r.run_id}</td>
+                          <td className="py-2.5 pr-3 font-mono-tech uppercase text-[10px] text-[#A0A0A0]">
+                            {r.provider || (r.model_name.startsWith("gpt") ? "openai" : "gemini")}
+                          </td>
+                          <td className="py-2.5 pr-3 text-[#F5F5F5] font-medium">{r.model_name}</td>
+                          <td className="py-2.5 pr-3 font-mono-tech text-[#656565]">{r.batch_id}</td>
+                          <td className="py-2.5 pr-3 font-mono-tech text-[#A0A0A0]">
+                            {r.evaluated_valid}/{r.total_questions}
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono-tech font-semibold text-[#A3E635]">
+                            {r.overall_accuracy !== null ? `${r.overall_accuracy.toFixed(1)}%` : "N/A"}
+                          </td>
+                          <td className="py-2.5 font-mono-tech text-[#A0A0A0]">
+                            {r.avg_latency_ms !== null ? `${r.avg_latency_ms.toFixed(0)} ms` : "N/A"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Summary KPI strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             <div className="rounded-xl border border-[#222222] bg-[#111111] p-4 space-y-1">

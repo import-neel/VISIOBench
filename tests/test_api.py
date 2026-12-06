@@ -32,8 +32,9 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr(storage_mod, "QUESTIONS_DIR", questions_dir)
     monkeypatch.setattr(storage_mod, "RESULTS_DIR", results_dir)
 
-    # Clear GEMINI_API_KEY initially
+    # Clear GEMINI_API_KEY and OPENAI_API_KEY initially
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     client = TestClient(api_module.app)
 
@@ -122,6 +123,48 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert client.get(f"/api/evaluations/{run_id}/export/csv").status_code == 200
     assert client.get(f"/api/evaluations/{run_id}/export/json").status_code == 200
     assert client.get(f"/api/evaluations/{run_id}/export/report").status_code == 200
+
+    # 6b. OpenAI ChatGPT endpoint check (missing key -> 400; mocked client -> 200)
+    oai_models = client.get("/api/models?provider=openai")
+    assert oai_models.status_code == 200
+    assert oai_models.json()["provider"] == "openai"
+
+    no_oai_key = client.post(
+        "/api/evaluations/run",
+        json={"batch_id": batch_id, "provider": "openai", "model_name": "gpt-4o-mini", "max_questions": 1},
+    )
+    assert no_oai_key.status_code == 400
+    assert "OPENAI_API_KEY" in no_oai_key.json()["detail"]
+
+    class _FakeOpenAIClient:
+        class _Chat:
+            class _Comp:
+                @staticmethod
+                def create(**kwargs):
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="ANSWER: TestAnswer"))]
+                    )
+
+            completions = _Comp()
+
+        chat = _Chat()
+
+    monkeypatch.setattr(api_module, "create_openai_client", lambda key: _FakeOpenAIClient())
+    oai_run = client.post(
+        "/api/evaluations/run",
+        headers={"X-Openai-Api-Key": "sk-fake-session"},
+        json={
+            "batch_id": batch_id,
+            "provider": "openai",
+            "model_name": "gpt-4o-mini",
+            "max_questions": 1,
+            "request_delay_ms": 0,
+        },
+    )
+    assert oai_run.status_code == 200
+    oai_detail = client.get(f"/api/evaluations/{oai_run.json()['run_id']}").json()
+    assert oai_detail["status"] == "completed"
+    assert oai_detail["provider"] == "openai"
 
     # 7. Cleanup batch
     del_resp = client.delete(f"/api/batches/{batch_id}")

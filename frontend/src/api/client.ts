@@ -86,16 +86,23 @@ export const api = {
     }),
 
   getHealth: () => requestJson<HealthResponse>("/api/health"),
-  listModels: (sessionApiKey?: string) => {
+  listModels: (
+    provider: "gemini" | "openai" = "gemini",
+    keys?: { geminiKey?: string; openaiKey?: string }
+  ) => {
     const headers: Record<string, string> = {};
-    if (sessionApiKey && sessionApiKey.trim()) {
-      headers["X-Gemini-Api-Key"] = sessionApiKey.trim();
+    if (keys?.geminiKey?.trim()) {
+      headers["X-Gemini-Api-Key"] = keys.geminiKey.trim();
+    }
+    if (keys?.openaiKey?.trim()) {
+      headers["X-Openai-Api-Key"] = keys.openaiKey.trim();
     }
     return requestJson<{
       source: string;
+      provider: string;
       default_model: string;
-      models: { id: string; label: string; description: string }[];
-    }>("/api/models", { headers });
+      models: { id: string; label: string; description: string; provider?: string }[];
+    }>(`/api/models?provider=${encodeURIComponent(provider)}`, { headers });
   },
   getOverview: () => requestJson<OverviewResponse>("/api/overview"),
   listBatches: () => requestJson<BatchSummary[]>("/api/batches"),
@@ -128,20 +135,25 @@ export const api = {
   startEvaluation: (
     payload: {
       batch_id: string | null;
+      provider?: "auto" | "gemini" | "openai";
       model_name: string;
       max_questions: number | null;
       temperature: number;
       request_delay_ms: number;
     },
-    sessionApiKey?: string
+    keys?: { geminiKey?: string; openaiKey?: string } | string
   ) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (sessionApiKey && sessionApiKey.trim()) {
-      headers["X-Gemini-Api-Key"] = sessionApiKey.trim();
+    if (typeof keys === "string") {
+      if (keys.trim()) headers["X-Gemini-Api-Key"] = keys.trim();
+    } else if (keys) {
+      if (keys.geminiKey?.trim()) headers["X-Gemini-Api-Key"] = keys.geminiKey.trim();
+      if (keys.openaiKey?.trim()) headers["X-Openai-Api-Key"] = keys.openaiKey.trim();
     }
     return requestJson<{
       run_id: string;
       batch_id: string;
+      provider?: string;
       model_name: string;
       status: string;
       total_questions: number;

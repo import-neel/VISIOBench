@@ -11,6 +11,7 @@ from backend.model_evaluator import (
     _extract_retry_delay_seconds,
     evaluate_batch,
     evaluate_single_question,
+    infer_provider,
     resolve_api_key,
 )
 from backend.models import BenchmarkRun, QuestionEvaluationResult
@@ -39,9 +40,59 @@ class _FakeClient:
 
 def test_missing_api_key_handling(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(MissingApiKeyError):
-        resolve_api_key(None)
-    assert resolve_api_key("test_key_123") == "test_key_123"
+        resolve_api_key(None, provider="gemini")
+    with pytest.raises(MissingApiKeyError):
+        resolve_api_key(None, provider="openai")
+    assert resolve_api_key("test_key_123", provider="gemini") == "test_key_123"
+    assert resolve_api_key("sk-test-123", provider="openai") == "sk-test-123"
+    assert infer_provider("gpt-4o-mini") == "openai"
+    assert infer_provider("o4-mini") == "openai"
+    assert infer_provider("gemini-3.5-flash-lite") == "gemini"
+
+
+def test_openai_vision_evaluator_mocked(tmp_path):
+    batch = generate_benchmark_batch(
+        num_charts=1,
+        chart_types=["bar"],
+        complexity="low",
+        seed=42,
+        questions_per_chart=2,
+        charts_dir=tmp_path / "charts",
+        datasets_dir=tmp_path / "datasets",
+        questions_dir=tmp_path / "questions",
+        persist=False,
+    )
+    ds = batch.datasets[0]
+    q0 = batch.questions[0]
+    gt0_ans = q0.ground_truth.canonical_display
+
+    class _FakeCompletions:
+        @staticmethod
+        def create(**kwargs):
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content=f"ANSWER: {gt0_ans}\nREASONING: Verified bar value."
+                        )
+                    )
+                ]
+            )
+
+    fake_openai = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    res = evaluate_single_question(
+        client=fake_openai,
+        model_name="gpt-4o-mini",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+        provider="openai",
+    )
+    assert res.status == "correct"
+    assert res.is_correct is True
+    assert res.parsed_model_answer == gt0_ans
 
 
 def test_evaluator_handles_success_empty_and_api_errors(tmp_path):

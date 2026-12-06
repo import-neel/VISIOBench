@@ -30,6 +30,7 @@ interface SidebarNavProps {
   onSelectPage: (page: PageId) => void;
   onBackToCover: () => void;
   apiKeyConfigured: boolean;
+  openaiKeyConfigured?: boolean;
   defaultModel: string;
   currentUser: AuthUser | null;
   isGuest: boolean;
@@ -56,6 +57,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectPage,
   onBackToCover,
   apiKeyConfigured,
+  openaiKeyConfigured = false,
   defaultModel,
   currentUser,
   isGuest,
@@ -133,7 +135,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="rounded-lg border border-[#1F1F1F] bg-[#111111] p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#656565]">
-              GEMINI SDK
+              PROVIDERS
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] text-[#A0A0A0]">
               <span
@@ -141,7 +143,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   apiKeyConfigured ? "bg-[#A3E635]" : "bg-amber-400"
                 }`}
               />
-              {apiKeyConfigured ? "ENV READY" : "KEY NEEDED"}
+              GEMINI
+              <span
+                className={`ml-1 h-1.5 w-1.5 rounded-full ${
+                  openaiKeyConfigured ? "bg-[#A3E635]" : "bg-[#656565]"
+                }`}
+              />
+              OPENAI
             </span>
           </div>
           <div className="text-[11px] text-[#A0A0A0] truncate font-mono-tech">
