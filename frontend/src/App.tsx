@@ -258,9 +258,6 @@ export function App() {
             activePage={activePage}
             onSelectPage={setActivePage}
             onBackToCover={() => setView("cover")}
-            apiKeyConfigured={health?.api_key_configured ?? false}
-            groqKeyConfigured={health?.groq_api_key_configured ?? false}
-            defaultModel={health?.default_model ?? "gemini-3.5-flash-lite"}
             currentUser={currentUser}
             isGuest={isGuest}
             onSignOut={handleSignOut}
