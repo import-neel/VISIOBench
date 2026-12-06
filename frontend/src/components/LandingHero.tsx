@@ -40,16 +40,12 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
     setTilt({ rx: 0, ry: 0, gx: 50, gy: 35, hovering: false });
   };
 
-  const totalCharts = overview?.total_charts ?? 0;
-  const totalQuestions = overview?.total_questions ?? 0;
-  const totalEvaluated = overview?.total_evaluated_questions ?? 0;
-  const apiReady = overview?.api_key_configured ?? false;
   const sampleChart = overview?.sample_chart ?? null;
 
   return (
     <div className="relative min-h-screen w-full bg-[#050505] p-3 sm:p-5 flex flex-col justify-between overflow-hidden">
       {/* Subtle outer frame matching reference */}
-      <div className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-6 sm:py-8 overflow-hidden">
+      <div className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-5 sm:py-6 overflow-hidden">
         {/* Top subtle bar */}
         <div className="relative z-20 w-full max-w-6xl flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-[#656565]">
           <span className="font-mono-tech">VISIOBENCH // V1.0</span>
@@ -120,17 +116,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               }}
             />
 
-            <div className="relative z-10 flex flex-col gap-5">
-              {/* Top issue header */}
-              <div className="flex items-center justify-between">
-                <span className="font-display text-lg font-bold tracking-tight text-[#F5F5F5]">
-                  V<span className="text-[#A3E635]">.</span>
-                </span>
-                <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#A0A0A0]">
-                  ISSUE 02 · TRACK 2
-                </span>
-              </div>
-
+            <div className="relative z-10 flex flex-col gap-4">
               {/* Editorial display headline */}
               <div className="space-y-0.5">
                 <p className="font-display text-xl sm:text-2xl font-normal tracking-tight text-[#A0A0A0]">
@@ -168,7 +154,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                     <img
                       src={api.chartUrl(sampleChart.image_filename)}
                       alt={sampleChart.title}
-                      className="w-full h-32 object-contain grayscale contrast-125 opacity-90"
+                      className="w-full h-24 sm:h-28 object-contain grayscale contrast-125 opacity-90"
                     />
                   </div>
                 ) : (
@@ -246,23 +232,8 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
           </div>
         </div>
 
-        {/* Bottom minimal status strip matching reference */}
-        <div className="relative z-20 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[10px] font-mono-tech uppercase tracking-[0.18em] text-[#656565]">
-          <span className="inline-flex items-center gap-2 text-[#A0A0A0]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                apiReady ? "bg-[#A3E635] shadow-[0_0_8px_#A3E635]" : "bg-amber-400"
-              }`}
-            />
-            {apiReady ? "ENGINE READY · GEMINI KEY DETECTED" : "PIPELINE READY · API KEY VIA ENV OR UI"}
-          </span>
-          <span>·</span>
-          <span>{totalCharts} CHARTS</span>
-          <span>·</span>
-          <span>{totalQuestions} QUESTIONS</span>
-          <span>·</span>
-          <span>{totalEvaluated} EVALUATED</span>
-        </div>
+        {/* Clean vertical centering spacer */}
+        <div className="h-2" aria-hidden="true" />
       </div>
     </div>
   );
