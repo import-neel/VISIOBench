@@ -11,8 +11,30 @@ import type {
   RunSummary,
 } from "../types";
 
+export const TOKEN_STORAGE_KEY = "visiobench_auth_token";
+
+function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function withTokenQuery(url: string): string {
+  const token = getAuthToken();
+  if (!token) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}token=${encodeURIComponent(token)}`;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const token = getAuthToken();
+  const headers = new Headers(init?.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -49,6 +71,17 @@ export const api = {
 
   logout: () =>
     requestJson<{ logged_out: boolean }>("/api/auth/logout", {
+      method: "POST",
+    }),
+
+  resetWorkspace: () =>
+    requestJson<{
+      reset: boolean;
+      workspace_id: string;
+      charts_deleted: number;
+      batches_deleted: number;
+      runs_deleted: number;
+    }>("/api/workspace/reset", {
       method: "POST",
     }),
 
@@ -119,9 +152,13 @@ export const api = {
     });
   },
 
-  chartUrl: (filename: string) => `/api/charts/${encodeURIComponent(filename)}`,
-  batchZipUrl: (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/export`,
-  runCsvUrl: (runId: string) => `/api/evaluations/${encodeURIComponent(runId)}/export/csv`,
-  runJsonUrl: (runId: string) => `/api/evaluations/${encodeURIComponent(runId)}/export/json`,
-  runReportUrl: (runId: string) => `/api/evaluations/${encodeURIComponent(runId)}/export/report`,
+  chartUrl: (filename: string) => withTokenQuery(`/api/charts/${encodeURIComponent(filename)}`),
+  batchZipUrl: (batchId: string) =>
+    withTokenQuery(`/api/batches/${encodeURIComponent(batchId)}/export`),
+  runCsvUrl: (runId: string) =>
+    withTokenQuery(`/api/evaluations/${encodeURIComponent(runId)}/export/csv`),
+  runJsonUrl: (runId: string) =>
+    withTokenQuery(`/api/evaluations/${encodeURIComponent(runId)}/export/json`),
+  runReportUrl: (runId: string) =>
+    withTokenQuery(`/api/evaluations/${encodeURIComponent(runId)}/export/report`),
 };

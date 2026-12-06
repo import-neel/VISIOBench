@@ -1,5 +1,5 @@
-import React from "react";
-import { ArrowRight, BarChart3, Layers, Play, Sparkles } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowRight, BarChart3, Layers, Play, RotateCcw, Sparkles } from "lucide-react";
 import type { OverviewResponse } from "../types";
 import type { PageId } from "../components/SidebarNav";
 import { StatusBadge } from "../components/StatusBadge";
@@ -10,6 +10,8 @@ interface OverviewPageProps {
   onNavigate: (page: PageId) => void;
   onQuickGenerate: () => void;
   generatingQuick: boolean;
+  onResetWorkspace: () => Promise<void>;
+  resettingWorkspace: boolean;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -18,12 +20,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigate,
   onQuickGenerate,
   generatingQuick,
+  onResetWorkspace,
+  resettingWorkspace,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
   const latest = overview?.latest_run ?? null;
   const accuracyDisplay =
     latest && latest.overall_accuracy !== null
       ? `${latest.overall_accuracy.toFixed(1)}%`
       : "—";
+
+  const hasRecords =
+    (overview?.total_charts ?? 0) > 0 ||
+    (overview?.total_questions ?? 0) > 0 ||
+    (overview?.recent_runs.length ?? 0) > 0;
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -59,8 +70,47 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <Play className="w-3.5 h-3.5 text-[#A3E635]" />
             Run Model Evaluation
           </button>
+          {hasRecords && !confirmReset && (
+            <button
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#262626] bg-[#111111] px-3.5 py-2.5 text-xs font-medium text-[#A0A0A0] hover:border-red-500/40 hover:text-red-300 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Records
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Inline confirmation banner for Reset Records */}
+      {confirmReset && (
+        <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-red-200">
+            <span className="font-semibold text-[#F5F5F5]">Reset all workspace records?</span>{" "}
+            This deletes all generated chart PNGs, datasets, questions, and evaluation runs in your
+            current account workspace so you can start fresh from zero.
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setConfirmReset(false)}
+              disabled={resettingWorkspace}
+              className="rounded-md border border-[#2E2E2E] bg-[#111111] px-3 py-1.5 text-xs text-[#D4D4D4] hover:text-[#F5F5F5] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={async () => {
+                await onResetWorkspace();
+                setConfirmReset(false);
+              }}
+              disabled={resettingWorkspace}
+              className="rounded-md bg-red-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-400 disabled:opacity-50 cursor-pointer"
+            >
+              {resettingWorkspace ? "Resetting..." : "Confirm Reset"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

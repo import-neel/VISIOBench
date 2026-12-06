@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +25,7 @@ from backend.auth import (
 )
 from backend.config import (
     CHARTS_DIR,
+    DATA_DIR,
     DATASETS_DIR,
     DEFAULT_MODEL,
     FRONTEND_DIST_DIR,
@@ -50,13 +51,16 @@ from backend.models import (
 )
 from backend.pipeline import generate_benchmark_batch
 from backend.storage import (
+    WorkspacePaths,
     export_batch_zip,
     export_run_csv,
     export_run_markdown_report,
+    get_workspace_paths,
     list_batches,
     list_runs,
     load_batch,
     load_run,
+    reset_workspace_files,
     save_run,
 )
 
@@ -75,36 +79,79 @@ app.add_middleware(
 )
 
 _RUNS_LOCK = threading.Lock()
-_ACTIVE_RUNS: dict[str, BenchmarkRun] = {}
+# Maps run_id -> (workspace_id, BenchmarkRun)
+_ACTIVE_RUNS: dict[str, tuple[str, BenchmarkRun]] = {}
 
 
 def _is_env_api_key_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
 
 
-def _get_run_state(run_id: str) -> BenchmarkRun | None:
+def _resolve_workspace(
+    authorization: str | None = None,
+    token_query: str | None = None,
+) -> WorkspacePaths:
+    raw_token: str | None = None
+    if authorization and authorization.lower().startswith("bearer "):
+        raw_token = authorization.split(" ", 1)[1].strip()
+    elif token_query:
+        raw_token = token_query.strip()
+
+    user = verify_session_token(raw_token) if raw_token else None
+    if user is None:
+        return WorkspacePaths(
+            workspace_id="guest",
+            charts_dir=CHARTS_DIR,
+            datasets_dir=DATASETS_DIR,
+            questions_dir=QUESTIONS_DIR,
+            results_dir=RESULTS_DIR,
+        )
+    ws = get_workspace_paths(user_id=user.id, data_dir=DATA_DIR)
+    return ws
+
+
+def _get_run_state(run_id: str, ws: WorkspacePaths) -> BenchmarkRun | None:
     with _RUNS_LOCK:
-        active = _ACTIVE_RUNS.get(run_id)
-        if active is not None:
-            return active
-    return load_run(run_id)
+        entry = _ACTIVE_RUNS.get(run_id)
+        if entry is not None and entry[0] == ws.workspace_id:
+            return entry[1]
+    return load_run(run_id, results_dir=ws.results_dir)
+
+
+def _list_workspace_runs(ws: WorkspacePaths) -> list[BenchmarkRun]:
+    disk_runs = list_runs(results_dir=ws.results_dir)
+    with _RUNS_LOCK:
+        active_pairs = [
+            (rid, r) for rid, (wid, r) in _ACTIVE_RUNS.items() if wid == ws.workspace_id
+        ]
+    active_ids = {rid for rid, _ in active_pairs}
+    active_list = [r for _, r in active_pairs]
+    all_runs = active_list + [r for r in disk_runs if r.run_id not in active_ids]
+    all_runs.sort(key=lambda r: r.created_at, reverse=True)
+    return all_runs
 
 
 def _execute_evaluation_run(
     run_id: str,
+    ws: WorkspacePaths,
     config: EvaluationConfig,
     api_key: str,
     client_override: Any = None,
 ) -> None:
     """Background worker that evaluates selected questions against Gemini Vision."""
-    batch = load_batch(config.batch_id) if config.batch_id else None
+    batch = (
+        load_batch(config.batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
+        if config.batch_id
+        else None
+    )
     if batch is None:
         with _RUNS_LOCK:
             if run_id in _ACTIVE_RUNS:
-                _ACTIVE_RUNS[run_id].status = "failed"
-                _ACTIVE_RUNS[run_id].error_summary = f"Batch '{config.batch_id}' not found."
-                _ACTIVE_RUNS[run_id].completed_at = datetime.now(timezone.utc).isoformat()
-                save_run(_ACTIVE_RUNS[run_id])
+                _, run_obj = _ACTIVE_RUNS[run_id]
+                run_obj.status = "failed"
+                run_obj.error_summary = f"Batch '{config.batch_id}' not found."
+                run_obj.completed_at = datetime.now(timezone.utc).isoformat()
+                save_run(run_obj, results_dir=ws.results_dir)
         return
 
     questions = batch.questions
@@ -126,13 +173,13 @@ def _execute_evaluation_run(
                 model_name=config.model_name,
                 bundle_item=item,
                 dataset=ds,
-                charts_dir=CHARTS_DIR,
+                charts_dir=ws.charts_dir,
                 temperature=config.temperature,
             )
             results.append(res)
             live_metrics = compute_metrics(results)
             with _RUNS_LOCK:
-                run_obj = _ACTIVE_RUNS[run_id]
+                _, run_obj = _ACTIVE_RUNS[run_id]
                 run_obj.completed_questions = idx
                 run_obj.results = list(results)
                 run_obj.metrics = live_metrics
@@ -144,27 +191,30 @@ def _execute_evaluation_run(
         has_api_errs = final_metrics.api_error_count > 0 or final_metrics.missing_response_count > 0
         final_status = "completed_with_errors" if has_api_errs else "completed"
         with _RUNS_LOCK:
-            run_obj = _ACTIVE_RUNS[run_id]
+            _, run_obj = _ACTIVE_RUNS[run_id]
             run_obj.status = final_status
             run_obj.completed_at = datetime.now(timezone.utc).isoformat()
             run_obj.results = results
             run_obj.metrics = final_metrics
-            save_run(run_obj)
+            save_run(run_obj, results_dir=ws.results_dir)
     except Exception as exc:
         with _RUNS_LOCK:
-            run_obj = _ACTIVE_RUNS[run_id]
+            _, run_obj = _ACTIVE_RUNS[run_id]
             run_obj.status = "failed"
             run_obj.completed_at = datetime.now(timezone.utc).isoformat()
             run_obj.error_summary = f"{type(exc).__name__}: {str(exc)}"
             run_obj.results = results
             run_obj.metrics = compute_metrics(results) if results else None
-            save_run(run_obj)
+            save_run(run_obj, results_dir=ws.results_dir)
 
 
 @app.post("/api/auth/register", response_model=AuthResponse)
 def api_register(req: RegisterRequest) -> AuthResponse:
     try:
-        return register_user(req)
+        resp = register_user(req)
+        # Ensure clean empty workspace directories exist for the new user
+        get_workspace_paths(user_id=resp.user.id, data_dir=DATA_DIR)
+        return resp
     except FileExistsError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
@@ -195,14 +245,28 @@ def api_logout() -> dict[str, bool]:
     return {"logged_out": True}
 
 
+@app.post("/api/workspace/reset")
+def api_reset_workspace(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Reset all generated charts, datasets, questions, and evaluation runs in the active workspace."""
+    ws = _resolve_workspace(authorization)
+    with _RUNS_LOCK:
+        to_remove = [rid for rid, (wid, _) in _ACTIVE_RUNS.items() if wid == ws.workspace_id]
+        for rid in to_remove:
+            del _ACTIVE_RUNS[rid]
+    counts = reset_workspace_files(ws)
+    return {"reset": True, "workspace_id": ws.workspace_id, **counts}
+
+
 @app.get("/api/health")
-def get_health() -> dict[str, Any]:
-    batches = list_batches()
-    runs = list_runs()
+def get_health(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
+    batches = list_batches(datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
+    runs = _list_workspace_runs(ws)
     total_charts = sum(b.num_charts for b in batches)
     total_questions = sum(len(b.questions) for b in batches)
     return {
         "status": "ready",
+        "workspace_id": ws.workspace_id,
         "api_key_configured": _is_env_api_key_configured(),
         "default_model": DEFAULT_MODEL,
         "suggested_models": SUGGESTED_MODELS,
@@ -242,14 +306,10 @@ def api_list_models(x_gemini_api_key: str | None = Header(default=None)) -> dict
 
 
 @app.get("/api/overview")
-def get_overview() -> dict[str, Any]:
-    batches = list_batches()
-    disk_runs = list_runs()
-    with _RUNS_LOCK:
-        active_ids = set(_ACTIVE_RUNS.keys())
-        active_list = list(_ACTIVE_RUNS.values())
-    all_runs = active_list + [r for r in disk_runs if r.run_id not in active_ids]
-    all_runs.sort(key=lambda r: r.created_at, reverse=True)
+def get_overview(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
+    batches = list_batches(datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
+    all_runs = _list_workspace_runs(ws)
 
     total_charts = sum(b.num_charts for b in batches)
     total_questions = sum(len(b.questions) for b in batches)
@@ -278,6 +338,7 @@ def get_overview() -> dict[str, Any]:
         sample_chart = batches[0].datasets[0].model_dump()
 
     return {
+        "workspace_id": ws.workspace_id,
         "api_key_configured": _is_env_api_key_configured(),
         "total_batches": len(batches),
         "total_charts": total_charts,
@@ -292,8 +353,9 @@ def get_overview() -> dict[str, Any]:
 
 
 @app.get("/api/batches")
-def api_list_batches() -> list[dict[str, Any]]:
-    batches = list_batches()
+def api_list_batches(authorization: str | None = Header(default=None)) -> list[dict[str, Any]]:
+    ws = _resolve_workspace(authorization)
+    batches = list_batches(datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     return [
         {
             "batch_id": b.batch_id,
@@ -310,15 +372,20 @@ def api_list_batches() -> list[dict[str, Any]]:
 
 
 @app.get("/api/batches/{batch_id}")
-def api_get_batch(batch_id: str) -> dict[str, Any]:
-    batch = load_batch(batch_id)
+def api_get_batch(batch_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
+    batch = load_batch(batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
     return batch.model_dump()
 
 
 @app.post("/api/batches/generate")
-def api_generate_batch(req: GenerateBenchmarkRequest) -> dict[str, Any]:
+def api_generate_batch(
+    req: GenerateBenchmarkRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
     batch = generate_benchmark_batch(
         num_charts=req.num_charts,
         chart_types=req.chart_types,
@@ -327,24 +394,28 @@ def api_generate_batch(req: GenerateBenchmarkRequest) -> dict[str, Any]:
         seed=req.seed,
         questions_per_chart=req.questions_per_chart,
         chart_theme=req.chart_theme,
+        charts_dir=ws.charts_dir,
+        datasets_dir=ws.datasets_dir,
+        questions_dir=ws.questions_dir,
         persist=True,
     )
     return batch.model_dump()
 
 
 @app.delete("/api/batches/{batch_id}")
-def api_delete_batch(batch_id: str) -> dict[str, Any]:
-    batch = load_batch(batch_id)
+def api_delete_batch(batch_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
+    batch = load_batch(batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
     for ds in batch.datasets:
-        img = CHARTS_DIR / ds.image_filename
+        img = ws.charts_dir / ds.image_filename
         if img.exists():
             img.unlink()
     for path in (
-        DATASETS_DIR / f"{batch_id}.json",
-        DATASETS_DIR / f"{batch_id}_summary.csv",
-        QUESTIONS_DIR / f"{batch_id}.json",
+        ws.datasets_dir / f"{batch_id}.json",
+        ws.datasets_dir / f"{batch_id}_summary.csv",
+        ws.questions_dir / f"{batch_id}.json",
     ):
         if path.exists():
             path.unlink()
@@ -352,11 +423,16 @@ def api_delete_batch(batch_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/batches/{batch_id}/export")
-def api_export_batch(batch_id: str) -> Response:
-    batch = load_batch(batch_id)
+def api_export_batch(
+    batch_id: str,
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> Response:
+    ws = _resolve_workspace(authorization, token_query=token)
+    batch = load_batch(batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
-    zip_bytes = export_batch_zip(batch, charts_dir=CHARTS_DIR)
+    zip_bytes = export_batch_zip(batch, charts_dir=ws.charts_dir)
     return Response(
         content=zip_bytes,
         media_type="application/zip",
@@ -365,9 +441,14 @@ def api_export_batch(batch_id: str) -> Response:
 
 
 @app.get("/api/charts/{filename}")
-def api_get_chart_image(filename: str) -> FileResponse:
+def api_get_chart_image(
+    filename: str,
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> FileResponse:
+    ws = _resolve_workspace(authorization, token_query=token)
     safe_name = Path(filename).name
-    path = CHARTS_DIR / safe_name
+    path = ws.charts_dir / safe_name
     if not path.exists() or not path.is_file():
         raise HTTPException(status_code=404, detail="Chart image not found.")
     return FileResponse(path, media_type="image/png")
@@ -378,15 +459,17 @@ def api_start_evaluation(
     config: EvaluationConfig,
     background_tasks: BackgroundTasks,
     x_gemini_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    batches = list_batches()
+    ws = _resolve_workspace(authorization)
+    batches = list_batches(datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     target_batch_id = config.batch_id or (batches[0].batch_id if batches else None)
     if not target_batch_id:
         raise HTTPException(
             status_code=400,
             detail="No generated dataset batch exists yet. Generate a dataset batch first.",
         )
-    batch = load_batch(target_batch_id)
+    batch = load_batch(target_batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{target_batch_id}' not found.")
 
@@ -422,9 +505,9 @@ def api_start_evaluation(
     )
 
     with _RUNS_LOCK:
-        _ACTIVE_RUNS[run_id] = run_obj
+        _ACTIVE_RUNS[run_id] = (ws.workspace_id, run_obj)
 
-    background_tasks.add_task(_execute_evaluation_run, run_id, effective_config, resolved_key)
+    background_tasks.add_task(_execute_evaluation_run, run_id, ws, effective_config, resolved_key)
     return {
         "run_id": run_id,
         "batch_id": target_batch_id,
@@ -435,13 +518,9 @@ def api_start_evaluation(
 
 
 @app.get("/api/evaluations")
-def api_list_evaluations() -> list[dict[str, Any]]:
-    disk_runs = list_runs()
-    with _RUNS_LOCK:
-        active_ids = set(_ACTIVE_RUNS.keys())
-        active_list = list(_ACTIVE_RUNS.values())
-    all_runs = active_list + [r for r in disk_runs if r.run_id not in active_ids]
-    all_runs.sort(key=lambda r: r.created_at, reverse=True)
+def api_list_evaluations(authorization: str | None = Header(default=None)) -> list[dict[str, Any]]:
+    ws = _resolve_workspace(authorization)
+    all_runs = _list_workspace_runs(ws)
     return [
         {
             "run_id": r.run_id,
@@ -464,16 +543,22 @@ def api_list_evaluations() -> list[dict[str, Any]]:
 
 
 @app.get("/api/evaluations/{run_id}")
-def api_get_evaluation(run_id: str) -> dict[str, Any]:
-    run_obj = _get_run_state(run_id)
+def api_get_evaluation(run_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    ws = _resolve_workspace(authorization)
+    run_obj = _get_run_state(run_id, ws)
     if run_obj is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     return run_obj.model_dump()
 
 
 @app.get("/api/evaluations/{run_id}/export/csv")
-def api_export_run_csv(run_id: str) -> Response:
-    run_obj = _get_run_state(run_id)
+def api_export_run_csv(
+    run_id: str,
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> Response:
+    ws = _resolve_workspace(authorization, token_query=token)
+    run_obj = _get_run_state(run_id, ws)
     if run_obj is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     csv_text = export_run_csv(run_obj)
@@ -485,8 +570,13 @@ def api_export_run_csv(run_id: str) -> Response:
 
 
 @app.get("/api/evaluations/{run_id}/export/json")
-def api_export_run_json(run_id: str) -> Response:
-    run_obj = _get_run_state(run_id)
+def api_export_run_json(
+    run_id: str,
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> Response:
+    ws = _resolve_workspace(authorization, token_query=token)
+    run_obj = _get_run_state(run_id, ws)
     if run_obj is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     return Response(
@@ -497,8 +587,13 @@ def api_export_run_json(run_id: str) -> Response:
 
 
 @app.get("/api/evaluations/{run_id}/export/report")
-def api_export_run_report(run_id: str) -> Response:
-    run_obj = _get_run_state(run_id)
+def api_export_run_report(
+    run_id: str,
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> Response:
+    ws = _resolve_workspace(authorization, token_query=token)
+    run_obj = _get_run_state(run_id, ws)
     if run_obj is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     md = export_run_markdown_report(run_obj)

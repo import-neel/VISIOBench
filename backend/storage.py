@@ -6,11 +6,84 @@ import csv
 import io
 import json
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from backend.config import CHARTS_DIR, DATASETS_DIR, QUESTIONS_DIR, RESULTS_DIR
+from backend.config import CHARTS_DIR, DATA_DIR, DATASETS_DIR, QUESTIONS_DIR, RESULTS_DIR
 from backend.models import BenchmarkRun, DatasetBatch
+
+
+@dataclass(frozen=True)
+class WorkspacePaths:
+    workspace_id: str
+    charts_dir: Path
+    datasets_dir: Path
+    questions_dir: Path
+    results_dir: Path
+
+    def ensure_dirs(self) -> None:
+        for d in (self.charts_dir, self.datasets_dir, self.questions_dir, self.results_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+def get_workspace_paths(user_id: int | None = None, data_dir: Path | None = None, results_dir: Path | None = None) -> WorkspacePaths:
+    """Resolve isolated workspace directories per authenticated user, or root for guest."""
+    if user_id is None:
+        ws = WorkspacePaths(
+            workspace_id="guest",
+            charts_dir=CHARTS_DIR,
+            datasets_dir=DATASETS_DIR,
+            questions_dir=QUESTIONS_DIR,
+            results_dir=results_dir or RESULTS_DIR,
+        )
+    else:
+        base = (data_dir or DATA_DIR) / "workspaces" / f"user_{user_id}"
+        ws = WorkspacePaths(
+            workspace_id=f"user_{user_id}",
+            charts_dir=base / "generated_charts",
+            datasets_dir=base / "datasets",
+            questions_dir=base / "questions",
+            results_dir=base / "results",
+        )
+    ws.ensure_dirs()
+    return ws
+
+
+def reset_workspace_files(ws: WorkspacePaths) -> dict[str, int]:
+    """Delete all generated charts, datasets, questions, and evaluation runs in a workspace."""
+    charts_deleted = 0
+    batches_deleted = 0
+    runs_deleted = 0
+
+    if ws.charts_dir.exists():
+        for p in ws.charts_dir.glob("*.png"):
+            p.unlink()
+            charts_deleted += 1
+
+    if ws.datasets_dir.exists():
+        for p in ws.datasets_dir.glob("batch_*.json"):
+            p.unlink()
+            batches_deleted += 1
+        for p in ws.datasets_dir.glob("*.csv"):
+            p.unlink()
+
+    if ws.questions_dir.exists():
+        for p in ws.questions_dir.glob("*.json"):
+            p.unlink()
+
+    if ws.results_dir.exists():
+        for ext in ("*.json", "*.csv", "*.md"):
+            for p in ws.results_dir.glob(ext):
+                p.unlink()
+                if ext == "*.json":
+                    runs_deleted += 1
+
+    return {
+        "charts_deleted": charts_deleted,
+        "batches_deleted": batches_deleted,
+        "runs_deleted": runs_deleted,
+    }
 
 
 def save_batch(

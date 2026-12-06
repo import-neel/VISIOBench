@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api } from "./api/client";
+import { api, TOKEN_STORAGE_KEY } from "./api/client";
 import { LandingHero } from "./components/LandingHero";
 import { SidebarNav, type PageId } from "./components/SidebarNav";
 import { DatasetExplorerPage } from "./pages/DatasetExplorerPage";
@@ -20,7 +20,6 @@ import type {
   RunSummary,
 } from "./types";
 
-const TOKEN_STORAGE_KEY = "visiobench_auth_token";
 const GUEST_STORAGE_KEY = "visiobench_guest_mode";
 
 export function App() {
@@ -46,22 +45,7 @@ export function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [generatingQuick, setGeneratingQuick] = useState(false);
-
-  useEffect(() => {
-    try {
-      const savedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (savedToken) {
-        api
-          .getMe(savedToken)
-          .then((res) => setCurrentUser(res.user))
-          .catch(() => {
-            window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-          });
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }, []);
+  const [resettingWorkspace, setResettingWorkspace] = useState(false);
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
@@ -76,20 +60,48 @@ export function App() {
       setOverview(ov);
       setBatches(bList);
       setRuns(rList);
-      if (bList.length > 0 && !latestBatch) {
+      if (bList.length > 0) {
         const full = await api.getBatch(bList[0].batch_id);
         setLatestBatch(full);
+      } else {
+        setLatestBatch(null);
       }
     } catch (err) {
       console.error("Failed to fetch VISIOBENCH state:", err);
     } finally {
       setLoading(false);
     }
-  }, [latestBatch]);
+  }, []);
 
   useEffect(() => {
+    try {
+      const savedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (savedToken) {
+        api
+          .getMe(savedToken)
+          .then((res) => {
+            setCurrentUser(res.user);
+            refreshAll();
+          })
+          .catch(() => {
+            window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+            refreshAll();
+          });
+        return;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
     refreshAll();
   }, [refreshAll]);
+
+  const clearClientWorkspaceState = () => {
+    setOverview(null);
+    setBatches([]);
+    setRuns([]);
+    setLatestBatch(null);
+    setSelectedRunId(null);
+  };
 
   const handleLaunchFromCover = (target?: "overview" | "datasets" | "methodology") => {
     const nextPage = target || "overview";
@@ -102,31 +114,37 @@ export function App() {
     }
   };
 
-  const handleAuthenticated = (token: string, user: AuthUser) => {
+  const handleAuthenticated = async (token: string, user: AuthUser) => {
     try {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
       window.localStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
+    clearClientWorkspaceState();
     setIsGuest(false);
     setCurrentUser(user);
     setActivePage(pendingPage);
     setView("dashboard");
+    await refreshAll();
   };
 
-  const handleContinueAsGuest = () => {
+  const handleContinueAsGuest = async () => {
     try {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
       window.localStorage.setItem(GUEST_STORAGE_KEY, "true");
     } catch {
       // Ignore storage errors
     }
+    clearClientWorkspaceState();
+    setCurrentUser(null);
     setIsGuest(true);
     setActivePage(pendingPage);
     setView("dashboard");
+    await refreshAll();
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     api.logout().catch(() => {});
     try {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -134,9 +152,11 @@ export function App() {
     } catch {
       // Ignore storage errors
     }
+    clearClientWorkspaceState();
     setCurrentUser(null);
     setIsGuest(false);
     setView("login");
+    await refreshAll();
   };
 
   const handleQuickGenerate = async () => {
@@ -158,6 +178,19 @@ export function App() {
       console.error("Quick generate failed:", err);
     } finally {
       setGeneratingQuick(false);
+    }
+  };
+
+  const handleResetWorkspace = async () => {
+    setResettingWorkspace(true);
+    try {
+      await api.resetWorkspace();
+      clearClientWorkspaceState();
+      await refreshAll();
+    } catch (err) {
+      console.error("Workspace reset failed:", err);
+    } finally {
+      setResettingWorkspace(false);
     }
   };
 
@@ -216,6 +249,8 @@ export function App() {
             onNavigate={setActivePage}
             onQuickGenerate={handleQuickGenerate}
             generatingQuick={generatingQuick}
+            onResetWorkspace={handleResetWorkspace}
+            resettingWorkspace={resettingWorkspace}
           />
         )}
         {activePage === "datasets" && (
