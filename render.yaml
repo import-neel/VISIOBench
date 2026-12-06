@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: visiobench
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: VISIOBENCH_DEFAULT_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_API_KEY
+        sync: false
