@@ -47,7 +47,6 @@
   }
 }
 
-/* Light Mode theme overrides preserving editorial contrast */
 html.theme-light .bg-\[\#050505\] { background-color: #f4f4f1 !important; }
 html.theme-light .bg-\[\#070707\] { background-color: #fafaf7 !important; }
 html.theme-light .bg-\[\#0A0A0A\] { background-color: #f3f3ef !important; }
@@ -75,7 +74,6 @@ html.theme-light .hover\:text-\[\#A0A0A0\]:hover { color: #3f3f46 !important; }
 html.theme-light .text-white\/\[0\.045\] { color: rgba(17, 17, 17, 0.055) !important; }
 html.theme-light .text-white\/\[0\.04\] { color: rgba(17, 17, 17, 0.05) !important; }
 
-/* Primary inverted buttons & active filters */
 html.theme-light .bg-\[\#F5F5F5\] {
   background-color: #111111 !important;
   color: #f5f5f5 !important;
@@ -89,7 +87,6 @@ html.theme-light .hover\:bg-\[\#A3E635\]:hover {
   color: #ffffff !important;
 }
 
-/* Restrained moss-lime accents readable on light surface */
 html.theme-light .text-\[\#A3E635\] { color: #4d7c0f !important; }
 html.theme-light .bg-\[\#A3E635\] { background-color: #65a30d !important; }
 html.theme-light .bg-\[\#A3E635\]\/10 { background-color: rgba(101, 163, 13, 0.12) !important; }
@@ -97,7 +94,6 @@ html.theme-light .border-\[\#A3E635\]\/30 { border-color: rgba(77, 124, 15, 0.35
 html.theme-light .border-\[\#A3E635\]\/50 { border-color: rgba(77, 124, 15, 0.55) !important; }
 html.theme-light .border-\[\#A3E635\] { border-color: #4d7c0f !important; }
 
-/* Hairline borders */
 html.theme-light .border-\[\#161616\],
 html.theme-light .border-\[\#1E1E1E\],
 html.theme-light .border-\[\#1F1F1F\],
@@ -131,7 +127,6 @@ html.theme-light .text-amber-400 {
   color: #b45309 !important;
 }
 
-/* Theme toggle active pill */
 html.theme-light .vb-theme-toggle {
   background-color: #efefeb !important;
   border-color: #d6d6d0 !important;
@@ -169,7 +164,6 @@ html.theme-light .vb-toggle-active {
   animation: fadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

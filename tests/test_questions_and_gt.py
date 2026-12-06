@@ -9,7 +9,6 @@ from backend.ground_truth import compute_ground_truth
 from backend.pipeline import generate_benchmark_batch
 from backend.question_generator import generate_questions_for_dataset
 
-
 def test_question_categories_coverage(tmp_path):
     batch = generate_benchmark_batch(
         num_charts=10,
@@ -34,10 +33,8 @@ def test_question_categories_coverage(tmp_path):
         "trend_interpretation",
     }
 
-    # Ensure every PNG was written
     for ds in batch.datasets:
         assert (tmp_path / "charts" / ds.image_filename).exists()
-
 
 def test_independent_ground_truth_accuracy():
     ds_bar = generate_single_dataset("gt_bar", "b_gt", "bar", "low", seed=99)
@@ -65,7 +62,6 @@ def test_independent_ground_truth_accuracy():
             assert gt.expected_answer == (q.spec["a"] if vals[ia] > vals[ib] else q.spec["b"])
         elif op == "mean_series":
             assert abs(float(gt.expected_answer) - float(np.mean(vals))) <= 0.01
-
 
 def test_line_trend_ground_truth():
     ds_line = generate_single_dataset("gt_line", "b_gt", "line", "medium", seed=55)

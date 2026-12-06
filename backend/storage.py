@@ -13,7 +13,6 @@ from typing import Any
 from backend.config import CHARTS_DIR, DATA_DIR, DATASETS_DIR, QUESTIONS_DIR, RESULTS_DIR
 from backend.models import BenchmarkRun, DatasetBatch
 
-
 @dataclass(frozen=True)
 class WorkspacePaths:
     workspace_id: str
@@ -25,7 +24,6 @@ class WorkspacePaths:
     def ensure_dirs(self) -> None:
         for d in (self.charts_dir, self.datasets_dir, self.questions_dir, self.results_dir):
             d.mkdir(parents=True, exist_ok=True)
-
 
 def get_workspace_paths(user_id: int | None = None, data_dir: Path | None = None, results_dir: Path | None = None) -> WorkspacePaths:
     """Resolve isolated workspace directories per authenticated user, or root for guest."""
@@ -48,7 +46,6 @@ def get_workspace_paths(user_id: int | None = None, data_dir: Path | None = None
         )
     ws.ensure_dirs()
     return ws
-
 
 def reset_workspace_files(ws: WorkspacePaths) -> dict[str, int]:
     """Delete all generated charts, datasets, questions, and evaluation runs in a workspace."""
@@ -85,7 +82,6 @@ def reset_workspace_files(ws: WorkspacePaths) -> dict[str, int]:
         "runs_deleted": runs_deleted,
     }
 
-
 def save_batch(
     batch: DatasetBatch,
     datasets_dir: Path | None = None,
@@ -118,7 +114,6 @@ def save_batch(
     q_path = questions_dir / f"{batch.batch_id}.json"
     q_path.write_text(json.dumps(q_payload, indent=2), encoding="utf-8")
 
-    # Also write a flattened CSV of chart records for easy inspection
     csv_path = datasets_dir / f"{batch.batch_id}_summary.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
@@ -127,7 +122,6 @@ def save_batch(
             writer.writerow([d.chart_id, d.chart_type, d.complexity, d.title, d.x_label, d.y_label, d.unit, d.seed, d.image_filename])
 
     return ds_path, q_path
-
 
 def list_batches(
     datasets_dir: Path | None = None,
@@ -147,7 +141,6 @@ def list_batches(
         batches.append(DatasetBatch.model_validate(merged))
     return batches
 
-
 def load_batch(
     batch_id: str,
     datasets_dir: Path | None = None,
@@ -163,14 +156,12 @@ def load_batch(
     q_data = json.loads(q_file.read_text(encoding="utf-8")) if q_file.exists() else {"questions": []}
     return DatasetBatch.model_validate({**ds_data, "questions": q_data.get("questions", [])})
 
-
 def save_run(run: BenchmarkRun, results_dir: Path | None = None) -> Path:
     results_dir = results_dir or RESULTS_DIR
     results_dir.mkdir(parents=True, exist_ok=True)
     out = results_dir / f"{run.run_id}.json"
     out.write_text(json.dumps(run.model_dump(), indent=2), encoding="utf-8")
     return out
-
 
 def list_runs(results_dir: Path | None = None) -> list[BenchmarkRun]:
     results_dir = results_dir or RESULTS_DIR
@@ -181,14 +172,12 @@ def list_runs(results_dir: Path | None = None) -> list[BenchmarkRun]:
         runs.append(BenchmarkRun.model_validate_json(f.read_text(encoding="utf-8")))
     return runs
 
-
 def load_run(run_id: str, results_dir: Path | None = None) -> BenchmarkRun | None:
     results_dir = results_dir or RESULTS_DIR
     path = results_dir / f"{run_id}.json"
     if not path.exists():
         return None
     return BenchmarkRun.model_validate_json(path.read_text(encoding="utf-8"))
-
 
 def export_run_csv(run: BenchmarkRun) -> str:
     """Serialize a BenchmarkRun's per-question evaluation rows as CSV."""
@@ -238,7 +227,6 @@ def export_run_csv(run: BenchmarkRun) -> str:
             ]
         )
     return buf.getvalue()
-
 
 def export_run_markdown_report(run: BenchmarkRun) -> str:
     """Generate a reproducible Markdown benchmark summary report from real run results."""
@@ -310,7 +298,6 @@ def export_run_markdown_report(run: BenchmarkRun) -> str:
             lines.append(f"- **{fp.pattern}** ({fp.count}): {fp.description} Examples: `{', '.join(fp.example_question_ids)}`")
 
     return "\n".join(lines)
-
 
 def export_batch_zip(
     batch: DatasetBatch,

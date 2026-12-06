@@ -21,18 +21,15 @@ _FAILURE_DESCRIPTIONS = {
     "unparseable_or_ambiguous_response": "Model output lacked a clear parseable answer or mentioned conflicting chart items.",
 }
 
-
 def _calc_accuracy(correct: int, evaluated: int) -> float | None:
     if evaluated <= 0:
         return None
     return round((correct / evaluated) * 100.0, 2)
 
-
 def _calc_avg_latency(latencies: list[float]) -> float | None:
     if not latencies:
         return None
     return round(sum(latencies) / len(latencies), 2)
-
 
 def compute_metrics(results: list[QuestionEvaluationResult]) -> BenchmarkMetrics:
     """Compute rigorous evaluation metrics separating API failures from reasoning accuracy."""
@@ -55,7 +52,6 @@ def compute_metrics(results: list[QuestionEvaluationResult]) -> BenchmarkMetrics
     min_lat = round(min(valid_latencies), 2) if valid_latencies else None
     max_lat = round(max(valid_latencies), 2) if valid_latencies else None
 
-    # Group by category
     cat_groups: dict[str, list[QuestionEvaluationResult]] = defaultdict(list)
     chart_groups: dict[str, list[QuestionEvaluationResult]] = defaultdict(list)
     comp_groups: dict[str, list[QuestionEvaluationResult]] = defaultdict(list)

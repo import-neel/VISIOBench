@@ -38,7 +38,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <div className="space-y-8 animate-fade-in">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1E1E1E] pb-6">
         <div className="space-y-2">
           <span className="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#656565]">
@@ -82,7 +81,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {/* Inline confirmation banner for Reset Records */}
       {confirmReset && (
         <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-red-200">
@@ -112,7 +110,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       )}
 
-      {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-2">
           <div className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#656565]">
@@ -165,7 +162,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {/* Latest Evaluation Status + Quick Workflow Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-5">
           <div className="flex items-center justify-between">
@@ -247,7 +243,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           )}
         </div>
 
-        {/* Pipeline step launcher */}
         <div className="rounded-xl border border-[#222222] bg-[#111111] p-6 flex flex-col justify-between space-y-5">
           <div className="space-y-4">
             <span className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#656565]">

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+from typing import cast
 from backend.answer_checker import check_answer
 from backend.dataset_generator import generate_single_dataset
-from backend.models import GroundTruthRecord
-
+from backend.models import GroundTruthRecord, QuestionCategory
 
 def _num_gt(expected: float, tol: float = 0.5, category: str = "value_extraction") -> GroundTruthRecord:
     return GroundTruthRecord(
         question_id="q1",
         chart_id="c1",
-        category=category,  # type: ignore[arg-type]
+        category=cast(QuestionCategory, category),
         question_text="What is the value?",
         answer_type="number",
         expected_answer=expected,
@@ -21,12 +21,11 @@ def _num_gt(expected: float, tol: float = 0.5, category: str = "value_extraction
         computation_trace="test",
     )
 
-
 def test_numerical_checking_formats_and_tolerances():
     gt = _num_gt(1250.5, tol=0.5)
     assert check_answer("ANSWER: 1,250.5\nREASONING: Read from bar.", gt).is_correct is True
     assert check_answer("ANSWER: $1,250.5M", gt).is_correct is True
-    assert check_answer("ANSWER: 1255.0", gt).is_correct is True  # within 1.5% (18.75)
+    assert check_answer("ANSWER: 1255.0", gt).is_correct is True
     bad = check_answer("ANSWER: 980", gt)
     assert bad.is_correct is False
     assert bad.failure_type == "numerical_reading_error"
@@ -34,7 +33,6 @@ def test_numerical_checking_formats_and_tolerances():
     empty = check_answer("   ", gt)
     assert empty.is_correct is False
     assert empty.failure_type == "unparseable_or_ambiguous_response"
-
 
 def test_label_checking_rejects_conflicting_labels():
     ds = generate_single_dataset("lbl_c", "b1", "bar", "low", seed=12)
@@ -54,7 +52,6 @@ def test_label_checking_rejects_conflicting_labels():
     assert check_answer(f"ANSWER: {winner.lower()} ", gt, dataset=ds).is_correct is True
     assert check_answer(f"ANSWER: The highest is {winner}.", gt, dataset=ds).is_correct is True
 
-    # Must reject when another label is selected or both labels are mentioned ambiguously
     wrong = check_answer(f"ANSWER: {other}", gt, dataset=ds)
     assert wrong.is_correct is False
     assert wrong.failure_type == "wrong_category_selection"
@@ -62,7 +59,6 @@ def test_label_checking_rejects_conflicting_labels():
     ambiguous = check_answer(f"ANSWER: {winner} is lower than {other}", gt, dataset=ds)
     assert ambiguous.is_correct is False
     assert ambiguous.failure_type == "unparseable_or_ambiguous_response"
-
 
 def test_trend_aliases_and_opposition_guard():
     gt = GroundTruthRecord(
@@ -78,7 +74,6 @@ def test_trend_aliases_and_opposition_guard():
     )
     assert check_answer("ANSWER: Upward trend", gt).is_correct is True
     assert check_answer("ANSWER: decreasing", gt).is_correct is False
-    # Guard against "not increasing, it is decreasing"
     assert check_answer("ANSWER: not increasing, it is decreasing", gt).is_correct is False
 
     gt_step = GroundTruthRecord(

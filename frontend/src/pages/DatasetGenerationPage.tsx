@@ -88,7 +88,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
 
   return (
     <div className="space-y-8 animate-fade-in">
-      {/* Header */}
       <div className="border-b border-[#1E1E1E] pb-6 space-y-2">
         <span className="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#656565]">
           STAGE 01 // SYNTHETIC DATA & CHART ENGINE
@@ -102,7 +101,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
         </p>
       </div>
 
-      {/* Controls Form */}
       <form
         onSubmit={handleGenerate}
         className="rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-6"
@@ -268,7 +266,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
         )}
       </form>
 
-      {/* Generated Output Preview */}
       {displayBatch ? (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -283,7 +280,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
             </div>
           </div>
 
-          {/* Thumbnail selector strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
             {displayBatch.datasets.map((ds) => {
               const active = ds.chart_id === activeDataset?.chart_id;
@@ -313,7 +309,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
             })}
           </div>
 
-          {/* Active chart detail + dataset table + GT questions */}
           {activeDataset && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-6 rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
@@ -335,7 +330,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
               </div>
 
               <div className="lg:col-span-6 space-y-5">
-                {/* Underlying structured dataset */}
                 <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F5]">
                     <TableIcon className="w-4 h-4 text-[#A3E635]" />
@@ -368,7 +362,6 @@ export const DatasetGenerationPage: React.FC<DatasetGenerationPageProps> = ({
                   </div>
                 </div>
 
-                {/* Generated questions + GT */}
                 <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F5]">
                     <Layers className="w-4 h-4 text-[#A3E635]" />

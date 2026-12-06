@@ -62,7 +62,6 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
 
   return (
     <div className="space-y-8 animate-fade-in">
-      {/* Header + Run selector + Exports */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#1E1E1E] pb-6">
         <div className="space-y-2">
           <span className="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#656565]">
@@ -119,7 +118,6 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
         <div className="text-xs text-[#A0A0A0]">Loading evaluation metrics...</div>
       ) : (
         <>
-          {/* Multi-model comparison table when 2+ runs exist */}
           {runs.length >= 2 && (
             <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -179,7 +177,6 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
             </div>
           )}
 
-          {/* Summary KPI strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             <div className="rounded-xl border border-[#222222] bg-[#111111] p-4 space-y-1">
               <div className="font-mono-tech text-[10px] text-[#656565]">OVERALL ACCURACY</div>
@@ -225,7 +222,6 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
             </div>
           </div>
 
-          {/* Breakdowns */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-5">
               <div className="flex items-center justify-between">
@@ -270,7 +266,6 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
             </div>
           </div>
 
-          {/* Detailed results table */}
           <div className="rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-[#F5F5F5]">

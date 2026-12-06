@@ -124,7 +124,6 @@ _SCATTER_DOMAINS = [
     },
 ]
 
-
 def _default_point_count(
     chart_type: ChartType,
     complexity: ComplexityLevel,
@@ -146,7 +145,6 @@ def _default_point_count(
         bounds = {"low": (4, 5), "medium": (6, 8), "high": (8, 11)}[complexity]
     return int(rng.integers(bounds[0], bounds[1] + 1))
 
-
 def _unique_values(
     n: int,
     complexity: ComplexityLevel,
@@ -167,7 +165,6 @@ def _unique_values(
         chosen = rng.choice(candidates, size=n, replace=False)
         return [float(int(v)) for v in chosen]
 
-    # high complexity: 1 decimal place with strict uniqueness and close neighbors
     base = np.round(rng.uniform(low * 1.2, high * 3.0, size=n * 3), 1)
     unique_vals: list[float] = []
     seen = set()
@@ -185,7 +182,6 @@ def _unique_values(
             unique_vals.append(candidate)
     return unique_vals
 
-
 def _ensure_unique_step_increases(values: list[float], complexity: ComplexityLevel) -> list[float]:
     """Adjust line series slightly if consecutive positive diffs tie."""
     step = 1.0 if complexity != "high" else 0.2
@@ -198,7 +194,6 @@ def _ensure_unique_step_increases(values: list[float], complexity: ComplexityLev
         ]
         if len(pos_diffs) == len(set(pos_diffs)):
             break
-        # Bump largest duplicate index cleanly
         seen: dict[float, int] = {}
         for i in range(len(arr) - 1):
             d = round(arr[i + 1] - arr[i], 2)
@@ -207,12 +202,10 @@ def _ensure_unique_step_increases(values: list[float], complexity: ComplexityLev
                     arr[i + 1] = round(arr[i + 1] + step * (i + 1), 1 if complexity == "high" else 0)
                 else:
                     seen[d] = i
-    # Guarantee all point values remain distinct
     for i in range(len(arr)):
         while arr.count(arr[i]) > 1:
             arr[i] = round(arr[i] + step, 1 if complexity == "high" else 0)
     return [float(v) for v in arr]
-
 
 def _generate_line_values(
     n: int,
@@ -242,7 +235,6 @@ def _generate_line_values(
         noise = rng.uniform(-7.0 if is_percent else -22.0, 7.0 if is_percent else 22.0, size=n)
         vals = [float(round(max(10.0, t + e), 1)) for t, e in zip(trend, noise)]
 
-    # Ensure clear overall direction between endpoints (>= 15% of span)
     span = max(vals) - min(vals)
     min_gap = max(10.0, 0.25 * span)
     if direction == "increasing" and vals[-1] - vals[0] < min_gap:
@@ -257,11 +249,9 @@ def _generate_line_values(
             scale = 98.0 / max_val
             vals = [round(v * scale, 1 if complexity == "high" else 0) for v in vals]
             vals = _ensure_unique_step_increases(vals, complexity)
-            # Final cap under 100
             vals = [min(99.5, v) for v in vals]
     actual_dir = "increasing" if vals[-1] > vals[0] else "decreasing"
     return vals, actual_dir
-
 
 def _generate_pie_shares(
     n: int,
@@ -282,13 +272,11 @@ def _generate_pie_shares(
         if min(rounded) >= 6.0 and len(set(rounded)) == n:
             return rounded
 
-    # Deterministic fallback if random draw had ties
     base = [float(x) for x in range(10, 10 + n)]
     scale = 100.0 / sum(base)
     vals = [round(b * scale, 1 if complexity == "high" else 0) for b in base]
     vals[-1] = round(100.0 - sum(vals[:-1]), 1 if complexity == "high" else 0)
     return vals
-
 
 def generate_single_dataset(
     chart_id: str,
@@ -341,7 +329,6 @@ def generate_single_dataset(
         for s_idx in range(num_series):
             s_name = domain["series_names"][s_idx]
             vals = _unique_values(n, complexity, rng, low=20 + s_idx * 3, high=95)
-            # Ensure distinct values within and across series to keep extrema unambiguous
             for i in range(len(vals)):
                 step = 0.3 if complexity == "high" else 1.0
                 while vals[i] in used_all or vals.count(vals[i]) > 1:
@@ -417,7 +404,6 @@ def generate_single_dataset(
             created_at=now_iso,
         )
 
-    # Scatter plot
     domain = _SCATTER_DOMAINS[int(rng.integers(0, len(_SCATTER_DOMAINS)))]
     point_labels = [f"P{i + 1}" for i in range(n)]
     x_coords = sorted([int(v) for v in rng.choice(np.arange(10, 10 + n * 10, 5), size=n, replace=False)])
@@ -436,7 +422,6 @@ def generate_single_dataset(
     else:
         y_vals = [float(max(5, int(round(y)))) for y in y_raw]
 
-    # Ensure strictly unique Y values
     seen_y: set[float] = set()
     for i in range(len(y_vals)):
         step = 0.3 if complexity == "high" else 1.0

@@ -65,7 +65,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   const navContent = (
     <div className="flex h-full flex-col justify-between bg-[#0B0B0B] border-r border-[#1F1F1F] p-5">
       <div className="space-y-7">
-        {/* Brand header */}
         <div className="flex items-center justify-between">
           <div>
             <div className="font-display text-lg font-bold tracking-tight text-[#F5F5F5]">
@@ -84,7 +83,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           </button>
         </div>
 
-        {/* Cover return link */}
         <button
           onClick={onBackToCover}
           className="w-full flex items-center gap-2 rounded-md border border-[#1E1E1E] bg-[#111111] px-3 py-2 text-xs text-[#A0A0A0] hover:text-[#F5F5F5] hover:border-[#2E2E2E] transition-colors cursor-pointer"
@@ -93,7 +91,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <span>Cover Specimen</span>
         </button>
 
-        {/* Primary nav */}
         <nav className="space-y-1" aria-label="Dashboard Navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -124,7 +121,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </nav>
       </div>
 
-      {/* Bottom account card */}
       <div className="space-y-3">
         <div className="rounded-lg border border-[#1F1F1F] bg-[#111111] p-3.5 flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -159,7 +155,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
   return (
     <>
-      {/* Mobile top bar */}
       <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#1F1F1F] bg-[#0B0B0B]/95 backdrop-blur px-4 py-3">
         <span className="font-display text-base font-bold text-[#F5F5F5]">
           VISIOBENCH<span className="text-[#A3E635]">.</span>
@@ -177,12 +172,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </div>
       </div>
 
-      {/* Desktop fixed sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
         {navContent}
       </aside>
 
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="w-64 h-full">{navContent}</div>

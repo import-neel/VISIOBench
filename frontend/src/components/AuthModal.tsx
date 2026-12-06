@@ -106,7 +106,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </p>
         </div>
 
-        {/* Mode Switcher */}
         <div className="grid grid-cols-2 rounded-lg border border-[#242424] bg-[#0B0B0B] p-1">
           <button
             type="button"

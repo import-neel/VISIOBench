@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 import numpy as np
 
-from backend.models import DatasetRecord, QuestionCategory, QuestionItem
-
+from backend.models import AnswerType, DatasetRecord, QuestionCategory, QuestionItem
 
 def _has_unique_extrema(values: list[float], pick_max: bool = True) -> bool:
     target = max(values) if pick_max else min(values)
     return sum(1 for v in values if abs(v - target) < 1e-9) == 1
-
 
 def _find_unique_largest_increase(x_labels: list[str], values: list[float]) -> tuple[str, str] | None:
     increases = [
@@ -26,7 +24,6 @@ def _find_unique_largest_increase(x_labels: list[str], values: list[float]) -> t
     if len(top) != 1:
         return None
     return top[0][1], top[0][2]
-
 
 def generate_questions_for_dataset(
     dataset: DatasetRecord,
@@ -57,11 +54,10 @@ def generate_questions_for_dataset(
             complexity=dataset.complexity,
             category=category,
             question_text=text,
-            answer_type=answer_type,  # type: ignore[arg-type]
+            answer_type=cast(AnswerType, answer_type),
             spec=spec,
         )
 
-    # 1. max_min
     if ctype == "grouped_bar":
         target_series = dataset.series[int(rng.integers(0, len(dataset.series)))]
         pick_max = bool(rng.random() > 0.5)
@@ -91,7 +87,6 @@ def generate_questions_for_dataset(
                 )
             )
 
-    # 2. value_extraction
     if ctype == "grouped_bar":
         s = dataset.series[int(rng.integers(0, len(dataset.series)))]
         x_idx = int(rng.integers(0, len(x_labels)))
@@ -130,7 +125,6 @@ def generate_questions_for_dataset(
             )
         )
 
-    # 3. comparison
     if len(x_labels) >= 2:
         if ctype == "grouped_bar":
             s = dataset.series[int(rng.integers(0, len(dataset.series)))]
@@ -184,7 +178,6 @@ def generate_questions_for_dataset(
                         )
                     )
 
-    # 4. aggregation
     if ctype == "pie":
         k_count = min(3, max(2, len(x_labels) - 1))
         chosen_idx = sorted([int(i) for i in rng.choice(len(x_labels), size=k_count, replace=False)])
@@ -249,7 +242,6 @@ def generate_questions_for_dataset(
                 )
             )
 
-    # 5. trend_interpretation (only when visually well-defined for the chart type)
     if ctype == "line":
         step_pair = _find_unique_largest_increase(x_labels, primary.values)
         if step_pair is not None and bool(rng.random() > 0.45):
@@ -285,7 +277,6 @@ def generate_questions_for_dataset(
                 )
             )
     elif ctype in ("bar", "grouped_bar") and len(x_labels) >= 3:
-        # Add a second distinct comparison/ranking question if questions_per_chart needs extra coverage
         s = primary
         if _has_unique_extrema(s.values, pick_max=False) and not any(
             q.spec.get("mode") == "min" for q in candidates
@@ -300,7 +291,6 @@ def generate_questions_for_dataset(
                 )
             )
 
-    # Extra fallback question if questions_per_chart > len(candidates)
     if len(candidates) < questions_per_chart and len(x_labels) >= 2:
         s = primary
         if not any(q.spec.get("op") == "range_span" for q in candidates):
@@ -314,7 +304,6 @@ def generate_questions_for_dataset(
                 )
             )
 
-    # Re-number question IDs cleanly and trim to requested count
     selected = candidates[:questions_per_chart]
     for i, q in enumerate(selected, start=1):
         q.question_id = f"{dataset.chart_id}_q{i}"

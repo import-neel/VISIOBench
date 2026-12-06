@@ -17,12 +17,10 @@ ChartTheme = Literal["publication_light", "editorial_dark"]
 _LIGHT_PALETTE = ["#18181B", "#52525B", "#A1A1AA", "#3F3F46", "#71717A", "#27272A", "#D4D4D8", "#09090B"]
 _DARK_PALETTE = ["#F5F5F5", "#A3E635", "#A0A0A0", "#737373", "#D4D4D8", "#525252", "#E4E4E7", "#404040"]
 
-
 def _format_num(val: float, complexity: str) -> str:
     if complexity == "high" or (abs(val - round(val)) > 1e-6):
         return f"{val:.1f}"
     return f"{int(round(val))}"
-
 
 def render_chart_image(
     dataset: DatasetRecord,
@@ -161,7 +159,6 @@ def render_chart_image(
             textprops={"color": fg_color, "fontsize": 9.2},
         )
         for idx, at in enumerate(autotexts):
-            # Contrast-aware autotext color
             if is_dark:
                 at.set_color("#050505" if idx in (0, 1, 2, 4, 6) else "#F5F5F5")
             else:

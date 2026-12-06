@@ -78,7 +78,6 @@ export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs }
         </select>
       </div>
 
-      {/* Observed failure patterns */}
       <div className="rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-4">
         <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
           Observed Failure Patterns (Actual Evaluation Data)
@@ -111,7 +110,6 @@ export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs }
         )}
       </div>
 
-      {/* Individual incorrect answer inspection cards */}
       {incorrectItems.length > 0 && (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
@@ -211,7 +209,6 @@ export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs }
         </div>
       )}
 
-      {/* Separate API errors section */}
       {apiErrors.length > 0 && (
         <div className="rounded-xl border border-amber-500/30 bg-[#111111] p-6 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">

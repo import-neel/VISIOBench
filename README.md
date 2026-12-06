@@ -1,91 +1,175 @@
 # VISIOBENCH
 
-### Automated Visual Reasoning Benchmark for AI Models
+### Automated Visual Reasoning Benchmark Platform for Multimodal AI Models
 
-**Track 2 — Visual Problem & Model Evaluation**
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](#technology-stack)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg)](#architecture)
+[![React 18](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61DAFB.svg)](#architecture)
+[![Providers](https://img.shields.io/badge/Providers-Google%20Gemini%20%7C%20Groq%20Vision-a3e635.svg)](#multimodal-providers)
+[![Tests](https://img.shields.io/badge/Pytest-17%2F17%20Passing-22c55e.svg)](#running-automated-tests)
+[![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
-VISIOBENCH is a reproducible, end-to-end automated benchmark platform that evaluates how accurately vision-capable AI models read, ground, and reason about quantitative charts. Instead of relying on static datasets or using an LLM to grade itself, VISIOBENCH generates structured synthetic datasets, renders crisp Matplotlib chart images, derives verifiable reasoning questions across five categories, independently computes exact ground truth in Python, evaluates vision models strictly on chart images via the official Google Gen AI SDK, and surfaces granular failure diagnostics.
+**Hackathon Track 2 — Visual Problem & Model Evaluation**
+**Repository:** [https://github.com/import-neel/VISIOBench](https://github.com/import-neel/VISIOBench)
+**Built by:** Abdeali, Farhan, Neelavo, Shaurya
+
+VISIOBENCH is a reproducible, end-to-end automated benchmark platform that evaluates how accurately vision-capable AI models read, ground, and quantitatively reason over charts. Rather than trusting static public benchmarks (subject to memorization) or LLM-as-a-judge pipelines, VISIOBENCH procedurally generates seeded datasets, renders publication-grade Matplotlib chart images, synthesizes multi-category questions, computes exact ground truth deterministically in Python, evaluates **Google Gemini** and **Groq Vision** strictly on chart PNGs, and diagnoses failure modes with zero score fabrication.
 
 ---
 
 ## Problem Statement
 
-Multimodal AI systems are increasingly tasked with reading financial reports, telemetry dashboards, and scientific figures. Yet evaluating chart understanding rigorously is difficult:
-- Static public benchmarks risk training-data contamination.
-- LLM-as-a-judge pipelines introduce circular bias when ground truth is not deterministically verified.
-- Aggregate accuracy alone hides whether a model failed due to visual perception errors, arithmetic mistakes, trend reversal, or transient API failures.
-
-## Solution Overview
-
-VISIOBENCH implements a seven-stage reproducible evaluation loop:
-1. **Synthetic Dataset Engine** (`backend/dataset_generator.py`) — Generates deterministic, seed-controlled datasets using NumPy and Pandas across **Bar**, **Line**, **Grouped Bar**, **Pie**, and **Scatter** modalities and **Low / Medium / High** complexity tiers.
-2. **Chart Image Renderer** (`backend/chart_generator.py`) — Renders crisp 160 DPI Matplotlib PNG charts paired with unique chart IDs and structured data bindings.
-3. **Question Synthesizer** (`backend/question_generator.py`) — Automatically creates unambiguous, answerable questions across **Maximum/Minimum**, **Value Extraction**, **Comparison**, **Aggregation**, and **Trend Interpretation**.
-4. **Independent Ground-Truth Calculator** (`backend/ground_truth.py`) — Computes canonical answers and step-by-step computation traces directly from the structured Pandas/NumPy data—never via an AI model.
-5. **Multimodal AI Evaluator** (`backend/model_evaluator.py`) — Sends only the chart PNG image and question text to Google Gemini (`google-genai`) and Groq Vision (`httpx` REST client), recording wall-clock latency and full raw responses.
-6. **Metrics & Error Separation** (`backend/metrics.py`) — Computes overall accuracy, per-category accuracy, per-chart-type accuracy, and min/avg/max latency while strictly excluding API/transport errors from reasoning accuracy.
-7. **Failure Diagnostics & Editorial Workbench** (`frontend/`) — Dark monochromatic editorial UI modeled after a minimalist research studio, complete with exportable CSV, JSON, Markdown reports, and ZIP dataset bundles.
+Multimodal AI systems are increasingly deployed to interpret financial charts, operational telemetry, and scientific plots, yet rigorously evaluating chart comprehension remains difficult:
+- **Benchmark Contamination:** Static web datasets leak into pretraining corpora.
+- **Circular Grading:** Using another LLM to verify chart answers introduces silent grading errors.
+- **Opaque Failures:** Single aggregate accuracy scores obscure whether errors stem from perception misreads, arithmetic mistakes, trend reversals, or API rate limits.
+- **Latency & Token Waste:** Querying each question individually against vision models sends redundant image tokens and hits free-tier RPM/TPM limits prematurely.
 
 ---
 
-## Architecture
+## Core Capabilities
+
+| Capability | Implementation |
+|---|---|
+| **Seeded Synthetic Data** | Deterministic NumPy/Pandas generator across **Bar**, **Line**, **Grouped Bar**, **Pie**, and **Scatter** charts at **Low / Medium / High** complexity tiers with strict tie-prevention constraints. |
+| **Chart Rendering** | Headless 160-DPI Matplotlib (`Agg`) renderer producing clean PNG charts in **Publication Light** and **Editorial Dark** styles with collision-free labels. |
+| **5-Category Question Engine** | Synthesizes unambiguous queries across `max_min`, `value_extraction`, `comparison`, `aggregation`, and `trend_interpretation`. |
+| **Deterministic Ground Truth** | Computes canonical answers, numerical/label tolerances, aliases, and step-by-step computation traces purely from structured data in Python. |
+| **Dual Multimodal Providers** | Evaluates **Google Gemini** (`google-genai` SDK) and **Groq Vision** (`qwen/qwen3.8-27b` over `httpx`) independently or in **Compare Both (Head-to-Head)** mode on identical batches. |
+| **Per-Chart Grouped Batching** | Sends all questions for a chart together in one structured JSON call (`~4x` fewer image tokens and API requests), with automatic single-question fallback if any question is omitted. |
+| **Held-Until-Complete Reporting** | Progress updates track chart scanning (`charts_completed / charts_total`), while accuracy, latency, and per-question results reveal together only once every chart finishes scanning. |
+| **Rate-Limit & Quota Guard** | Auto-retries Gemini 15-RPM (`Please retry in Xs`) and Groq per-minute (`retry-after`) limits while failing fast on exhausted daily TPD caps, zero-credit responses, or invalid API keys (`api_error` excluded from reasoning accuracy). |
+| **User Accounts & Isolation** | SQLite-backed sign-up/sign-in (`PBKDF2-HMAC-SHA256` + HMAC bearer sessions) with isolated per-user chart/dataset/run workspaces, Guest Demo mode, and one-click Workspace Reset. |
+| **Editorial Research UI** | Monochromatic Dark/Light studio interface with an interactive chart/math hover backdrop across the landing hero and every workbench section, plus CSV, JSON, Markdown report, and ZIP exports. |
+
+---
+
+## Evaluation Pipeline Architecture
+
+```mermaid
+flowchart LR
+    A["Seeded Dataset Engine<br/>(NumPy / Pandas)"] --> B["160-DPI PNG Renderer<br/>(Matplotlib Agg)"]
+    A --> C["5-Category Question<br/>Synthesizer"]
+    A --> D["Independent Ground Truth<br/>(Exact Value + Trace)"]
+    B --> E["Visual-Only Grouped Prompting<br/>(Gemini SDK & Groq Vision)"]
+    C --> E
+    E --> F["Tolerance & Guarded<br/>Answer Checker"]
+    D --> F
+    F --> G["Held-Until-Complete Metrics,<br/>Head-to-Head Diff & Exports"]
+```
+
+---
+
+## Project Structure
 
 ```text
-VISIOBENCH/
+VISIOBench/
 ├── backend/
-│   ├── api.py                 # FastAPI REST API + SPA static host
-│   ├── config.py              # Paths, supported chart types, model presets
-│   ├── models.py              # Pydantic schemas
-│   ├── dataset_generator.py   # Seeded NumPy/Pandas dataset generator
-│   ├── chart_generator.py     # Matplotlib 160 DPI PNG renderer
-│   ├── question_generator.py  # 5-category verifiable question generator
-│   ├── ground_truth.py        # Independent Python ground-truth calculator
-│   ├── answer_checker.py      # Numerical tolerance & guarded text matching
-│   ├── model_evaluator.py     # Official Google Gen AI SDK vision evaluator
-│   ├── metrics.py             # Accuracy, latency & failure pattern analytics
-│   ├── pipeline.py            # Batch orchestration
-│   └── storage.py             # JSON/CSV/Markdown/ZIP persistence & exports
-├── frontend/                  # React + TypeScript + Vite + Tailwind CSS UI
-├── data/                      # Local generated charts, datasets & questions
-├── results/                   # Persisted benchmark evaluation runs
-├── tests/                     # Automated pytest suite
-├── docs/                      # Methodology, Technical Report & Demo Script
-├── assets/                    # Design reference recording
-├── Dockerfile                 # Single-container production build
-├── render.yaml                # Render deployment blueprint
-└── run.py                     # Unified production server launcher
+│   ├── __init__.py
+│   ├── api.py                   FastAPI server, workspace auth routing & SPA static host
+│   ├── auth.py                  SQLite user store, PBKDF2 passwords & HMAC session tokens
+│   ├── config.py                Environment configuration, paths & Gemini/Groq presets
+│   ├── models.py                Pydantic v2 schemas for datasets, runs & metrics
+│   ├── dataset_generator.py     Deterministic NumPy/Pandas dataset synthesizer
+│   ├── chart_generator.py       Headless 160-DPI Matplotlib PNG chart renderer
+│   ├── question_generator.py    5-category verifiable question builder with tie guards
+│   ├── ground_truth.py          Independent Python ground-truth calculator & tracer
+│   ├── answer_checker.py        Tolerance-aware numeric, guarded label & trend scorer
+│   ├── model_evaluator.py       Gemini & Groq multimodal clients, chart batching & retries
+│   ├── metrics.py               Accuracy, latency, breakdown & failure pattern analytics
+│   ├── pipeline.py              End-to-end batch generation orchestrator
+│   └── storage.py               Workspace persistence & CSV/JSON/Markdown/ZIP exporters
+├── frontend/
+│   ├── index.html
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── vite.config.ts
+│   └── src/
+│       ├── App.tsx
+│       ├── main.tsx
+│       ├── index.css            Editorial Dark & Light themes
+│       ├── api/client.ts        Typed REST client with session & provider headers
+│       ├── types/index.ts       Shared TypeScript models
+│       ├── components/
+│       │   ├── AuthModal.tsx
+│       │   ├── InteractiveChartBackdrop.tsx
+│       │   ├── LandingHero.tsx
+│       │   ├── MetricBar.tsx
+│       │   ├── SidebarNav.tsx
+│       │   ├── StatusBadge.tsx
+│       │   └── ThemeToggle.tsx
+│       └── pages/
+│           ├── OverviewPage.tsx
+│           ├── DatasetGenerationPage.tsx
+│           ├── ModelEvaluationPage.tsx
+│           ├── ResultsPage.tsx
+│           ├── FailureAnalysisPage.tsx
+│           ├── DatasetExplorerPage.tsx
+│           └── MethodologyPage.tsx
+├── tests/
+│   ├── test_answer_checker.py
+│   ├── test_api.py
+│   ├── test_auth.py
+│   ├── test_dataset_and_charts.py
+│   ├── test_evaluator_and_metrics.py
+│   └── test_questions_and_gt.py
+├── docs/
+│   ├── demo_script.md
+│   ├── methodology.md
+│   └── technical_report.md
+├── data/
+│   ├── datasets/.gitkeep
+│   ├── generated_charts/.gitkeep
+│   └── questions/.gitkeep
+├── results/
+│   └── .gitkeep
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── LICENSE
+├── render.yaml
+├── requirements.txt
+└── run.py
 ```
+
+---
 
 ## Technology Stack
 
-- **Backend & Core Logic:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, NumPy, Pandas, Matplotlib, Pillow
-- **AI Integration:** Official Google Gen AI SDK (`google-genai`) + Groq Vision REST API (`httpx`)
+- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, NumPy, Pandas, Matplotlib, Pillow, SQLite
+- **Multimodal Inference:** Google Gen AI SDK (`google-genai`) & Groq Vision REST API (`httpx`)
 - **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons
 - **Testing & Deployment:** Pytest, Docker, Render Blueprint (`render.yaml`)
 
 ---
 
-## Installation & Running Locally
+## Quickstart (Local Setup)
 
 ### Prerequisites
-- Python 3.11+ (`python --version`)
-- Node.js 18+ (`node --version`)
-- A Google Gemini API key from Google AI Studio (required for live model evaluation)
+- Python `3.11+`
+- Node.js `18+`
+- API key(s) for **Google Gemini** (`GEMINI_API_KEY`) and/or **Groq** (`GROQ_API_KEY`)
 
 ### 1. Clone and set up the Python environment
 ```bash
-git clone https://github.com/<your-username>/visiobench.git
-cd visiobench
+git clone https://github.com/import-neel/VISIOBench.git
+cd VISIOBench
 python -m venv .venv
+```
+
+Activate the virtual environment and install dependencies:
+```powershell
 # Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+```bash
 # macOS / Linux:
-# source .venv/bin/activate
-
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Build the frontend
+### 2. Build the React frontend
 ```bash
 cd frontend
 npm install
@@ -93,35 +177,24 @@ npm run build
 cd ..
 ```
 
-### 3. Configure your API keys
-Copy `.env.example` to `.env` and add your Gemini and/or Groq API key:
+### 3. Configure environment variables
+Copy `.env.example` to `.env` and set your keys (never commit `.env`):
 ```bash
 cp .env.example .env
-# Edit .env and set:
-# GEMINI_API_KEY=your_gemini_key_here
-# GROQ_API_KEY=your_groq_key_here
 ```
-> Alternatively, you can leave `.env` empty and enter a temporary session-only key directly in the **Model Evaluation** page inside the web UI (held in memory per request, never saved to disk).
+```dotenv
+GEMINI_API_KEY=your_gemini_api_key
+GROQ_API_KEY=your_groq_api_key
+VISIOBENCH_DEFAULT_MODEL=gemini-3.5-flash-lite
+VISIOBENCH_DEFAULT_GROQ_MODEL=qwen/qwen3.8-27b
+```
+> If no server key is configured in `.env`, the UI prompts securely for a session-only key held in browser `sessionStorage`.
 
-### 4. Start VISIOBENCH
+### 4. Launch VISIOBENCH
 ```bash
 python run.py
 ```
 Open **`http://localhost:8000`** in your browser.
-
-*(For frontend hot-reload during development, run `uvicorn backend.api:app --reload --port 8000` in one terminal and `cd frontend && npm run dev` in another.)*
-
----
-
-## Generating Datasets & Running Evaluations
-
-1. **Generate Datasets:** Open **Dataset Generation**, select chart types (`bar`, `line`, `grouped_bar`, `pie`, `scatter`), number of charts, complexity (`low`, `medium`, `high`), and a random seed, then click **Generate**. Charts PNGs are saved under `data/generated_charts/`, datasets under `data/datasets/`, and verifiable questions under `data/questions/`.
-2. **Inspect Ground Truth:** Open **Dataset Explorer** to inspect each PNG alongside its structured table and deterministic Python computation traces.
-3. **Run AI Evaluation:** Open **Model Evaluation**, select **Google Gemini**, **Groq Vision** (`qwen/qwen3.8-27b`), or **Compare Both (Head-to-Head)**, pick a dataset batch and model, and click **Run Benchmark**.
-4. **Interpret Results & Failures:**
-   - **Accuracy** = `Correct / (Correct + Incorrect)`. API errors and empty responses are reported separately and never counted as incorrect reasoning answers.
-   - **Failure Analysis** displays every mismatched chart image, expected ground truth, parsed answer, full raw response, and mismatch diagnosis.
-   - Export full runs as **CSV**, **JSON**, or **Markdown Summary Reports**.
 
 ---
 
@@ -130,23 +203,46 @@ Open **`http://localhost:8000`** in your browser.
 ```bash
 pytest -v
 ```
-Tests verify dataset reproducibility, Matplotlib PNG generation across all 5 chart types, 5-category question coverage, independent Pandas/NumPy ground-truth verification, numerical tolerance & guarded label matching, API error separation, missing API key handling, exports, and end-to-end FastAPI routes.
+
+All **17 automated tests** verify:
+- Seed-controlled dataset determinism and Matplotlib PNG rendering across all 5 chart families and 3 complexity levels (`test_dataset_and_charts.py`)
+- Balanced 5-category question coverage and independent Python ground-truth accuracy (`test_questions_and_gt.py`)
+- Numerical tolerance checking, guarded label matching, and trend opposition safeguards (`test_answer_checker.py`)
+- Missing key guards, mocked Groq & Gemini evaluation, per-chart grouped batching with fallback, rate-limit `retry-after` parsing, daily TPD fast-fail, and metric/export generation (`test_evaluator_and_metrics.py`)
+- Authentication lifecycle and workspace isolation/reset (`test_auth.py`)
+- End-to-end FastAPI API endpoints (`test_api.py`)
+
+---
+
+## Core API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Runtime configuration, active provider status & workspace totals |
+| `POST` | `/api/auth/register` | Create user account and isolated workspace |
+| `POST` | `/api/auth/login` | Authenticate user and issue session token |
+| `POST` | `/api/batches/generate` | Synthesize reproducible chart PNGs, datasets & questions |
+| `GET` | `/api/models?provider=gemini\|groq` | Return preset & live-discovered vision models |
+| `POST` | `/api/evaluations/run` | Start async per-chart grouped evaluation (`gemini` or `groq`) |
+| `GET` | `/api/evaluations/{run_id}` | Poll scan progress; returns metrics & results once all charts complete |
+| `GET` | `/api/evaluations/{run_id}/export/{csv\|json\|report}` | Export structured evaluation results or Markdown summary |
+| `POST` | `/api/workspace/reset` | Clear charts, batches & runs in the active workspace |
 
 ---
 
 ## Deployment
 
-VISIOBENCH ships with a production `Dockerfile` and `render.yaml` blueprint that builds the React frontend, pre-generates an initial 10-chart / 50-question reproducible dataset (`seed=42`), and serves both API and UI from a single Uvicorn service on port `8000`.
-
-- **Live Deployment URL:** *Pending deployment authorization (see deployment section in final report)*
+VISIOBENCH includes a production [`Dockerfile`](Dockerfile) and [`render.yaml`](render.yaml) blueprint that compiles the frontend, pre-generates an initial 10-chart / 50-question reproducible dataset (`seed=42`), and serves both API and SPA from a single Uvicorn server on port `8000`.
 
 ---
 
-## Limitations & Future Improvements
+## Documentation
 
-- **Current Scope:** Evaluates clean synthetic quantitative charts rather than scanned/noisy real-world document screenshots.
-- **Single-Turn Zero-Shot Protocol:** Measures direct visual chart perception rather than multi-step code-execution tool use.
-- **Future Work:** Multi-model head-to-head comparison leaderboards, stacked bar / multi-line / dual-axis chart families, noisy/perturbed visual stress tests, and async concurrent evaluation queues.
+- [Technical Report](docs/technical_report.md)
+- [Benchmark Methodology](docs/methodology.md)
+- [Demo Walkthrough Script](docs/demo_script.md)
+
+---
 
 ## License
 

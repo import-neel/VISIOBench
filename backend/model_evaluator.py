@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 from PIL import Image
 
-import httpx  # Pre-load httpx safely to avoid concurrent lazy-import races across threads
+import httpx
 
 from backend.answer_checker import check_answer
 from backend.config import CHARTS_DIR, DEFAULT_MODEL
@@ -23,10 +23,8 @@ ProviderName = Literal["gemini", "groq"]
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
-
 class MissingApiKeyError(RuntimeError):
     """Raised when the required provider API key is not configured."""
-
 
 class GroqApiError(RuntimeError):
     """Structured error raised on non-2xx Groq API responses."""
@@ -43,7 +41,6 @@ class GroqApiError(RuntimeError):
         self.status_code = status_code
         self.retry_after_s = retry_after_s
         self.should_retry = should_retry
-
 
 class GroqClient:
     """Thread-safe lightweight REST client for Groq Vision & model discovery."""
@@ -110,7 +107,6 @@ class GroqClient:
         data = resp.json()
         return data if isinstance(data, dict) else {}
 
-
 _EVALUATION_PROMPT_TEMPLATE = """You are being evaluated on visual chart understanding.
 Inspect the provided chart image carefully and answer the question using ONLY the visual information in the chart.
 
@@ -136,17 +132,17 @@ _RETRY_DUR_RE = re.compile(
 _HEADER_DUR_RE = re.compile(r"^(?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)?$", re.IGNORECASE)
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 
-
 def infer_provider(model_name: str, provider_hint: str = "auto") -> ProviderName:
     """Resolve provider ('gemini' or 'groq') from explicit hint or model prefix."""
     hint = (provider_hint or "auto").strip().lower()
-    if hint in ("gemini", "groq"):
-        return hint  # type: ignore[return-value]
+    if hint == "groq":
+        return "groq"
+    if hint == "gemini":
+        return "gemini"
     lower = (model_name or "").strip().lower()
     if "groq" in lower or lower.startswith(("qwen/", "meta-llama/llama-4", "meta-models/muse")):
         return "groq"
     return "gemini"
-
 
 def resolve_api_key(
     explicit_api_key: str | None = None,
@@ -162,9 +158,7 @@ def resolve_api_key(
         )
     return key
 
-
 _CLIENT_INIT_LOCK = threading.Lock()
-
 
 def create_genai_client(api_key: str) -> Any:
     """Create a Google Gen AI SDK client (thread-safe import)."""
@@ -172,18 +166,15 @@ def create_genai_client(api_key: str) -> Any:
         from google import genai
         return genai.Client(api_key=api_key)
 
-
 def create_groq_client(api_key: str) -> GroqClient:
     """Create a Groq Vision HTTP client (thread-safe, evaluator manages retries)."""
     with _CLIENT_INIT_LOCK:
         return GroqClient(api_key=api_key)
 
-
 def create_provider_client(provider: ProviderName, api_key: str) -> Any:
     if provider == "groq":
         return create_groq_client(api_key)
     return create_genai_client(api_key)
-
 
 def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
     """Query Google Gen AI SDK for active multimodal generateContent models."""
@@ -210,7 +201,6 @@ def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
         )
     return discovered
 
-
 def list_available_groq_models(api_key: str) -> list[dict[str, str]]:
     """Query Groq API for active multimodal vision-capable models."""
     client = create_groq_client(api_key)
@@ -221,7 +211,6 @@ def list_available_groq_models(api_key: str) -> list[dict[str, str]]:
         if not mid or mid in seen or model.get("active") is False:
             continue
         lower = mid.lower()
-        # Exclude audio STT, TTS, prompt-guard, and confirmed text-only model families
         if any(
             skip in lower
             for skip in ("whisper", "orpheus", "prompt-guard", "allam", "gpt-oss", "safeguard")
@@ -245,7 +234,6 @@ def list_available_groq_models(api_key: str) -> list[dict[str, str]]:
     discovered.sort(key=lambda m: m["id"])
     return discovered
 
-
 def _parse_duration_seconds(raw: str) -> float | None:
     text = (raw or "").strip()
     if not text:
@@ -259,7 +247,6 @@ def _parse_duration_seconds(raw: str) -> float | None:
     if unit == "ms":
         return mins * 60.0 + (val / 1000.0)
     return mins * 60.0 + val
-
 
 def _extract_retry_delay_seconds(
     error_text: str,
@@ -284,7 +271,6 @@ def _extract_retry_delay_seconds(
         best = max(parsed_candidates)
         return min(75.0, max(1.0, best + 0.5))
     return fallback_s
-
 
 def _is_fatal_provider_error(exc: Exception) -> tuple[bool, bool, bool]:
     """Return (is_quota_or_billing_exhausted, is_auth_error, is_transient)."""
@@ -328,7 +314,6 @@ def _is_fatal_provider_error(exc: Exception) -> tuple[bool, bool, bool]:
     )
     return is_billing_exhausted, is_auth_error, is_transient
 
-
 def _invoke_gemini(
     client: Any,
     model_name: str,
@@ -358,7 +343,6 @@ def _invoke_gemini(
         config=config,
     )
     return (getattr(response, "text", None) or "").strip()
-
 
 def _invoke_groq(
     client: Any,
@@ -392,7 +376,6 @@ def _invoke_groq(
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     if "qwen" in model_name.lower():
-        # Keep Qwen3.8 in concise instruct mode to conserve free-tier ITPM/TPM budget
         payload["reasoning_effort"] = "none"
 
     response = client.create_chat_completion(**payload)
@@ -407,7 +390,6 @@ def _invoke_groq(
         parts = [str(p.get("text", "")) for p in content if isinstance(p, dict)]
         return _THINK_TAG_RE.sub("", "\n".join(parts)).strip()
     return ""
-
 
 def _call_with_retries(
     invoke_fn: Callable[[], str],
@@ -433,7 +415,6 @@ def _call_with_retries(
                 continue
             raise
     return "", round((time.perf_counter() - t0) * 1000.0, 2)
-
 
 def _score_question_response(
     bundle_item: QuestionBundleItem,
@@ -487,7 +468,6 @@ def _score_question_response(
         image_filename=dataset.image_filename,
     )
 
-
 def _make_api_error_result(
     bundle_item: QuestionBundleItem,
     dataset: DatasetRecord,
@@ -515,7 +495,6 @@ def _make_api_error_result(
         computation_trace=gt.computation_trace,
         image_filename=dataset.image_filename,
     )
-
 
 def evaluate_single_question(
     client: Any,
@@ -560,7 +539,6 @@ def evaluate_single_question(
             latency_ms=latency_ms,
         )
 
-
 def _extract_json_answers(raw_text: str) -> dict[int, tuple[str, str]]:
     """Parse grouped JSON payload into {1-based-index: (answer, reasoning)}."""
     cleaned = _THINK_TAG_RE.sub("", raw_text or "").strip()
@@ -583,7 +561,6 @@ def _extract_json_answers(raw_text: str) -> dict[int, tuple[str, str]]:
         rsn = str(entry.get("reasoning") or "").strip()
         out[idx] = (ans, rsn)
     return out
-
 
 def evaluate_chart_group(
     client: Any,
@@ -666,7 +643,6 @@ def evaluate_chart_group(
     try:
         parsed_by_idx = _extract_json_answers(raw_text)
     except Exception:
-        # Mocked or non-JSON model output falls back seamlessly to per-question calls
         return [
             evaluate_single_question(
                 client=client,
@@ -707,7 +683,6 @@ def evaluate_chart_group(
 
     return results
 
-
 def group_questions_by_chart(
     questions: list[QuestionBundleItem],
     datasets_by_id: dict[str, DatasetRecord],
@@ -717,7 +692,6 @@ def group_questions_by_chart(
     for item in questions:
         grouped.setdefault(item.question.chart_id, []).append(item)
     return [(datasets_by_id[cid], items) for cid, items in grouped.items()]
-
 
 def evaluate_batch(
     questions: list[QuestionBundleItem],

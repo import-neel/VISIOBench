@@ -20,7 +20,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [evalMode, setEvalMode] = useState<EvalMode>("gemini");
   const [selectedBatchId, setSelectedBatchId] = useState<string>(batches[0]?.batch_id ?? "");
 
-  // Gemini state
   const [geminiModel, setGeminiModel] = useState<string>(
     health?.default_model ?? "gemini-3.5-flash-lite"
   );
@@ -30,7 +29,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [customGeminiModel, setCustomGeminiModel] = useState<string>("");
   const [refreshingGemini, setRefreshingGemini] = useState(false);
 
-  // Groq state
   const [groqModel, setGroqModel] = useState<string>(
     health?.default_groq_model ?? "qwen/qwen3.8-27b"
   );
@@ -40,12 +38,10 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [customGroqModel, setCustomGroqModel] = useState<string>("");
   const [refreshingGroq, setRefreshingGroq] = useState(false);
 
-  // Shared config
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
   const [temperature, setTemperature] = useState<number>(0.0);
   const [delayMs, setDelayMs] = useState<number>(0);
 
-  // Keys
   const [sessionGeminiKey, setSessionGeminiKey] = useState<string>(() => {
     try {
       return window.sessionStorage.getItem("visiobench_session_api_key") || "";
@@ -61,7 +57,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
     }
   });
 
-  // Active runs (1 run for single provider, up to 2 for Compare Both)
   const [activeRuns, setActiveRuns] = useState<BenchmarkRun[]>([]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +122,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         window.sessionStorage.removeItem(storageKey);
       }
     } catch {
-      // Ignore storage errors
     }
   };
 
@@ -153,7 +147,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         }
       }
     } catch {
-      // Fallback gracefully to preset list
     } finally {
       setBusy(false);
     }
@@ -228,7 +221,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
 
   return (
     <div className="space-y-8 animate-fade-in">
-      {/* Header */}
       <div className="border-b border-[#1E1E1E] pb-6 space-y-2">
         <span className="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#656565]">
           STAGE 02 // MULTIMODAL EVALUATION
@@ -242,7 +234,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         </p>
       </div>
 
-      {/* Provider Mode Selector */}
       <div className="inline-flex flex-wrap rounded-lg border border-[#242424] bg-[#0B0B0B] p-1 gap-1">
         {[
           { id: "gemini" as EvalMode, label: "Google Gemini" },
@@ -264,7 +255,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         ))}
       </div>
 
-      {/* Session API key inputs (shown only if no server key is active for a provider) */}
       {((needsGemini && !geminiServerReady) || (needsGroq && !groqServerReady)) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {needsGemini && !geminiServerReady && (
@@ -309,7 +299,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         </div>
       )}
 
-      {/* Configuration Form */}
       <form
         onSubmit={handleStartEvaluation}
         className="rounded-xl border border-[#222222] bg-[#111111] p-6 space-y-5"
@@ -507,7 +496,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         )}
       </form>
 
-      {/* Head-to-head comparison reveals final scores only once BOTH runs finish */}
       {activeRuns.length === 2 && (
         <div className="rounded-xl border border-[#262626] bg-[#111111] p-6 space-y-4">
           <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
@@ -584,7 +572,6 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         </div>
       )}
 
-      {/* Detailed run panels: hide metrics & per-question rows while scanning all charts */}
       {activeRuns.map((activeRun) => {
         const isScanning = activeRun.status === "running";
         const progressPct =

@@ -7,9 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend import api as api_module
 
-
 def test_api_full_lifecycle(tmp_path, monkeypatch):
-    # Redirect storage paths to tmp_path so tests do not pollute workspace data/
     charts_dir = tmp_path / "charts"
     datasets_dir = tmp_path / "datasets"
     questions_dir = tmp_path / "questions"
@@ -32,13 +30,11 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr(storage_mod, "QUESTIONS_DIR", questions_dir)
     monkeypatch.setattr(storage_mod, "RESULTS_DIR", results_dir)
 
-    # Clear GEMINI_API_KEY and GROQ_API_KEY initially
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
     client = TestClient(api_module.app)
 
-    # 1. Health & empty overview
     h = client.get("/api/health")
     assert h.status_code == 200
     assert h.json()["api_key_configured"] is False
@@ -47,7 +43,6 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert ov.status_code == 200
     assert ov.json()["total_charts"] == 0
 
-    # 2. Generate batch
     gen = client.post(
         "/api/batches/generate",
         json={
@@ -65,7 +60,6 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert batch["num_charts"] == 2
     assert len(batch["questions"]) == 6
 
-    # 3. Chart image & ZIP download
     img_name = batch["datasets"][0]["image_filename"]
     img_resp = client.get(f"/api/charts/{img_name}")
     assert img_resp.status_code == 200
@@ -75,7 +69,6 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert zip_resp.status_code == 200
     assert zip_resp.headers["content-type"] == "application/zip"
 
-    # 4. Evaluation without API key returns clear 400 error
     no_key = client.post(
         "/api/evaluations/run",
         json={"batch_id": batch_id, "model_name": "gemini-3.5-flash-lite", "max_questions": 2},
@@ -87,7 +80,6 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert models_resp.status_code == 200
     assert models_resp.json()["default_model"] == "gemini-3.5-flash-lite"
 
-    # 5. Mock GenAI client and run evaluation with session header key
     class _FakeGenClient:
         class _M:
             @staticmethod
@@ -111,7 +103,6 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert run_resp.status_code == 200
     run_id = run_resp.json()["run_id"]
 
-    # BackgroundTasks completes synchronously inside TestClient
     detail = client.get(f"/api/evaluations/{run_id}")
     assert detail.status_code == 200
     djson = detail.json()
@@ -121,12 +112,10 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert djson["charts_total"] >= 1
     assert djson["metrics"]["total_questions"] == 2
 
-    # 6. Export CSV, JSON, Report
     assert client.get(f"/api/evaluations/{run_id}/export/csv").status_code == 200
     assert client.get(f"/api/evaluations/{run_id}/export/json").status_code == 200
     assert client.get(f"/api/evaluations/{run_id}/export/report").status_code == 200
 
-    # 6b. Groq Vision endpoint check (missing key -> 400; mocked client -> 200)
     groq_models = client.get("/api/models?provider=groq")
     assert groq_models.status_code == 200
     assert groq_models.json()["provider"] == "groq"
@@ -167,6 +156,5 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     assert groq_detail["status"] == "completed"
     assert groq_detail["provider"] == "groq"
 
-    # 7. Cleanup batch
     del_resp = client.delete(f"/api/batches/{batch_id}")
     assert del_resp.status_code == 200

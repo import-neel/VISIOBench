@@ -107,7 +107,6 @@ export const DatasetExplorerPage: React.FC<DatasetExplorerPageProps> = ({ batche
         </div>
       </div>
 
-      {/* Filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="w-3.5 h-3.5 text-[#656565] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -137,7 +136,6 @@ export const DatasetExplorerPage: React.FC<DatasetExplorerPageProps> = ({ batche
         </div>
       </div>
 
-      {/* Master-detail split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-4 space-y-2 max-h-[680px] overflow-y-auto pr-1">
           {filteredDatasets.map((d) => {
@@ -201,7 +199,6 @@ export const DatasetExplorerPage: React.FC<DatasetExplorerPageProps> = ({ batche
                 </div>
               </div>
 
-              {/* Structured Table */}
               <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
                 <h3 className="font-display text-sm font-semibold text-[#F5F5F5]">
                   Original Structured Data ({activeDataset.records.length} rows)
@@ -233,7 +230,6 @@ export const DatasetExplorerPage: React.FC<DatasetExplorerPageProps> = ({ batche
                 </div>
               </div>
 
-              {/* Ground Truth Questions */}
               <div className="rounded-xl border border-[#222222] bg-[#111111] p-5 space-y-3">
                 <h3 className="font-display text-sm font-semibold text-[#F5F5F5]">
                   Questions & Independent Ground Truth ({activeQuestions.length})

@@ -88,17 +88,13 @@ app.add_middleware(
 )
 
 _RUNS_LOCK = threading.Lock()
-# Maps run_id -> (workspace_id, BenchmarkRun)
 _ACTIVE_RUNS: dict[str, tuple[str, BenchmarkRun]] = {}
-
 
 def _is_env_api_key_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
 
-
 def _is_groq_env_key_configured() -> bool:
     return bool(os.getenv("GROQ_API_KEY", "").strip())
-
 
 def _resolve_workspace(
     authorization: str | None = None,
@@ -122,14 +118,12 @@ def _resolve_workspace(
     ws = get_workspace_paths(user_id=user.id, data_dir=DATA_DIR)
     return ws
 
-
 def _get_run_state(run_id: str, ws: WorkspacePaths) -> BenchmarkRun | None:
     with _RUNS_LOCK:
         entry = _ACTIVE_RUNS.get(run_id)
         if entry is not None and entry[0] == ws.workspace_id:
             return entry[1]
     return load_run(run_id, results_dir=ws.results_dir)
-
 
 def _list_workspace_runs(ws: WorkspacePaths) -> list[BenchmarkRun]:
     disk_runs = list_runs(results_dir=ws.results_dir)
@@ -142,7 +136,6 @@ def _list_workspace_runs(ws: WorkspacePaths) -> list[BenchmarkRun]:
     all_runs = active_list + [r for r in disk_runs if r.run_id not in active_ids]
     all_runs.sort(key=lambda r: r.created_at, reverse=True)
     return all_runs
-
 
 def _execute_evaluation_run(
     run_id: str,
@@ -215,7 +208,6 @@ def _execute_evaluation_run(
         return None
 
     try:
-        # Hold results & metrics hidden until ALL chart groups finish scanning
         if provider == "gemini" and len(groups) > 1 and config.request_delay_ms == 0:
             workers = min(3, len(groups))
             completed_charts = 0
@@ -328,12 +320,10 @@ def _execute_evaluation_run(
             run_obj.metrics = compute_metrics(results) if results else None
             save_run(run_obj, results_dir=ws.results_dir)
 
-
 @app.post("/api/auth/register", response_model=AuthResponse)
 def api_register(req: RegisterRequest) -> AuthResponse:
     try:
         resp = register_user(req)
-        # Ensure clean empty workspace directories exist for the new user
         get_workspace_paths(user_id=resp.user.id, data_dir=DATA_DIR)
         return resp
     except FileExistsError as exc:
@@ -341,14 +331,12 @@ def api_register(req: RegisterRequest) -> AuthResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-
 @app.post("/api/auth/login", response_model=AuthResponse)
 def api_login(req: LoginRequest) -> AuthResponse:
     result = authenticate_user(req)
     if result is None:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     return result
-
 
 @app.get("/api/auth/me")
 def api_me(authorization: str | None = Header(default=None)) -> dict[str, AuthUser]:
@@ -360,11 +348,9 @@ def api_me(authorization: str | None = Header(default=None)) -> dict[str, AuthUs
         raise HTTPException(status_code=401, detail="Invalid or expired session token.")
     return {"user": user}
 
-
 @app.post("/api/auth/logout")
 def api_logout() -> dict[str, bool]:
     return {"logged_out": True}
-
 
 @app.post("/api/workspace/reset")
 def api_reset_workspace(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -376,7 +362,6 @@ def api_reset_workspace(authorization: str | None = Header(default=None)) -> dic
             del _ACTIVE_RUNS[rid]
     counts = reset_workspace_files(ws)
     return {"reset": True, "workspace_id": ws.workspace_id, **counts}
-
 
 @app.get("/api/health")
 def get_health(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -404,7 +389,6 @@ def get_health(authorization: str | None = Header(default=None)) -> dict[str, An
             "runs": len(runs),
         },
     }
-
 
 @app.get("/api/models")
 def api_list_models(
@@ -440,7 +424,6 @@ def api_list_models(
     except Exception:
         pass
     return {"source": "preset", "provider": norm_provider, "default_model": default_id, "models": presets}
-
 
 @app.get("/api/overview")
 def get_overview(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -489,7 +472,6 @@ def get_overview(authorization: str | None = Header(default=None)) -> dict[str, 
         "latest_run_full": latest_run.model_dump() if latest_run else None,
     }
 
-
 @app.get("/api/batches")
 def api_list_batches(authorization: str | None = Header(default=None)) -> list[dict[str, Any]]:
     ws = _resolve_workspace(authorization)
@@ -508,7 +490,6 @@ def api_list_batches(authorization: str | None = Header(default=None)) -> list[d
         for b in batches
     ]
 
-
 @app.get("/api/batches/{batch_id}")
 def api_get_batch(batch_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     ws = _resolve_workspace(authorization)
@@ -516,7 +497,6 @@ def api_get_batch(batch_id: str, authorization: str | None = Header(default=None
     if batch is None:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
     return batch.model_dump()
-
 
 @app.post("/api/batches/generate")
 def api_generate_batch(
@@ -539,7 +519,6 @@ def api_generate_batch(
     )
     return batch.model_dump()
 
-
 @app.delete("/api/batches/{batch_id}")
 def api_delete_batch(batch_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     ws = _resolve_workspace(authorization)
@@ -559,7 +538,6 @@ def api_delete_batch(batch_id: str, authorization: str | None = Header(default=N
             path.unlink()
     return {"deleted": batch_id}
 
-
 @app.get("/api/batches/{batch_id}/export")
 def api_export_batch(
     batch_id: str,
@@ -577,7 +555,6 @@ def api_export_batch(
         headers={"Content-Disposition": f'attachment; filename="{batch_id}_bundle.zip"'},
     )
 
-
 @app.get("/api/charts/{filename}")
 def api_get_chart_image(
     filename: str,
@@ -590,7 +567,6 @@ def api_get_chart_image(
     if not path.exists() or not path.is_file():
         raise HTTPException(status_code=404, detail="Chart image not found.")
     return FileResponse(path, media_type="image/png")
-
 
 @app.post("/api/evaluations/run")
 def api_start_evaluation(
@@ -666,7 +642,6 @@ def api_start_evaluation(
         "total_questions": len(questions),
     }
 
-
 @app.get("/api/evaluations")
 def api_list_evaluations(authorization: str | None = Header(default=None)) -> list[dict[str, Any]]:
     ws = _resolve_workspace(authorization)
@@ -692,7 +667,6 @@ def api_list_evaluations(authorization: str | None = Header(default=None)) -> li
         for r in all_runs
     ]
 
-
 @app.get("/api/evaluations/{run_id}")
 def api_get_evaluation(run_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     ws = _resolve_workspace(authorization)
@@ -700,7 +674,6 @@ def api_get_evaluation(run_id: str, authorization: str | None = Header(default=N
     if run_obj is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     return run_obj.model_dump()
-
 
 @app.get("/api/evaluations/{run_id}/export/csv")
 def api_export_run_csv(
@@ -719,7 +692,6 @@ def api_export_run_csv(
         headers={"Content-Disposition": f'attachment; filename="{run_id}.csv"'},
     )
 
-
 @app.get("/api/evaluations/{run_id}/export/json")
 def api_export_run_json(
     run_id: str,
@@ -735,7 +707,6 @@ def api_export_run_json(
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{run_id}.json"'},
     )
-
 
 @app.get("/api/evaluations/{run_id}/export/report")
 def api_export_run_report(
@@ -754,8 +725,6 @@ def api_export_run_report(
         headers={"Content-Disposition": f'attachment; filename="{run_id}_report.md"'},
     )
 
-
-# Serve production React build if available
 if FRONTEND_DIST_DIR.exists() and (FRONTEND_DIST_DIR / "index.html").exists():
     assets_dir = FRONTEND_DIST_DIR / "assets"
     if assets_dir.exists():

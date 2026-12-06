@@ -46,7 +46,6 @@ export function App() {
     try {
       window.localStorage.setItem("visiobench_theme", theme);
     } catch {
-      // Ignore storage errors
     }
   }, [theme]);
 
@@ -120,7 +119,6 @@ export function App() {
         return;
       }
     } catch {
-      // Ignore storage access errors
     }
     refreshAll();
   }, [refreshAll]);
@@ -140,7 +138,6 @@ export function App() {
       setActivePage(nextPage);
       setView("dashboard");
     } else {
-      // Always pop Sign In / Create Account modal when trying to enter without signing in
       setAuthModalMode("login");
       setAuthModalOpen(true);
     }
@@ -150,7 +147,6 @@ export function App() {
     try {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
     } catch {
-      // Ignore storage errors
     }
     clearClientWorkspaceState();
     setIsGuest(false);
@@ -165,7 +161,6 @@ export function App() {
     try {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     } catch {
-      // Ignore storage errors
     }
     clearClientWorkspaceState();
     setCurrentUser(null);
@@ -181,7 +176,6 @@ export function App() {
     try {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     } catch {
-      // Ignore storage errors
     }
     clearClientWorkspaceState();
     setCurrentUser(null);
@@ -278,7 +272,6 @@ export function App() {
             onMouseLeave={handleWorkbenchMouseLeave}
             className="relative flex-1 min-w-0 flex flex-col bg-[#050505] overflow-clip"
           >
-            {/* Interactive graphs, charts & math pop-up backdrop across every section */}
             <InteractiveChartBackdrop mousePos={workbenchMouse} theme={theme} />
 
             <header className="relative z-10 hidden lg:flex items-center justify-between border-b border-[#1A1A1A] bg-[#070707] px-10 py-3">

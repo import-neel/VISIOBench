@@ -19,7 +19,6 @@ from backend.models import BenchmarkRun, QuestionEvaluationResult
 from backend.pipeline import generate_benchmark_batch
 from backend.storage import export_batch_zip, export_run_csv, export_run_markdown_report
 
-
 class _FakeModels:
     def __init__(self, behavior: str):
         self.behavior = behavior
@@ -33,11 +32,9 @@ class _FakeModels:
             return SimpleNamespace(text="   ")
         return SimpleNamespace(text=self.behavior)
 
-
 class _FakeClient:
     def __init__(self, behavior: str):
         self.models = _FakeModels(behavior)
-
 
 def test_missing_api_key_handling(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -50,7 +47,6 @@ def test_missing_api_key_handling(monkeypatch):
     assert resolve_api_key("gsk_test_123", provider="groq") == "gsk_test_123"
     assert infer_provider("qwen/qwen3.8-27b") == "groq"
     assert infer_provider("gemini-3.5-flash-lite") == "gemini"
-
 
 def test_groq_vision_evaluator_mocked(tmp_path):
     batch = generate_benchmark_batch(
@@ -96,7 +92,6 @@ def test_groq_vision_evaluator_mocked(tmp_path):
     assert res.is_correct is True
     assert res.parsed_model_answer == gt0_ans
     assert "<think>" not in res.raw_model_response
-
 
 def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     batch = generate_benchmark_batch(
@@ -147,7 +142,6 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert empty_res.status == "missing_response"
     assert empty_res.is_correct is None
 
-    # Transient 429 succeeds automatically on retry
     class _FlakyModels:
         def __init__(self):
             self.calls = 0
@@ -172,7 +166,6 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert flaky_client.models.calls == 2
     assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 19.0
 
-    # Gemini Free Tier RPM 429 (even containing "billing details") MUST still retry
     class _GeminiRpmModels:
         def __init__(self):
             self.calls = 0
@@ -199,7 +192,6 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert rpm_res.status == "correct"
     assert rpm_client.models.calls == 2
 
-    # Groq TPM 429 rate-limit retries cleanly with retry_after_s header
     class _GroqRateLimitClient:
         def __init__(self):
             self.calls = 0
@@ -232,7 +224,6 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert groq_rl_res.status == "correct"
     assert groq_rl_client.calls == 2
 
-    # Invalid API key / 401 auth errors must fail fast without retrying
     class _BadKeyGroqClient:
         def __init__(self):
             self.calls = 0
@@ -254,7 +245,6 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert fast_fail.status == "api_error"
     assert bad_key_client.calls == 1
-
 
 def test_grouped_chart_batch_and_fallback(tmp_path):
     """Verify multi-question per-chart grouping uses 1 API call per chart with missing-item fallback."""
@@ -281,7 +271,6 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
         def create_chat_completion(self, **kwargs):
             self.calls += 1
             if self.calls == 1:
-                # Omit question 3 to exercise single-question fallback cleanly
                 payload = {
                     "answers": [
                         {"index": 1, "answer": qs[0].ground_truth.canonical_display, "reasoning": "Chart bar max"},
@@ -310,10 +299,8 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
     )
     assert len(res) == 3
     assert all(r.status == "correct" for r in res)
-    # 1 grouped call (covers Q1+Q2) + 1 fallback call (for omitted Q3)
     assert client.calls == 2
 
-    # Verify Groq 429 header parser prefers retry-after and ignores daily request reset
     import httpx
     from backend.model_evaluator import GroqClient
 
@@ -328,7 +315,6 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
     assert ei.value.retry_after_s == 12.0
     assert ei.value.should_retry is True
 
-    # Daily TPD limit / x-should-retry: false fails fast immediately (1 call, no 75s sleeps)
     class _TpdExhaustedClient:
         def __init__(self):
             self.calls = 0
@@ -355,7 +341,6 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
     )
     assert tpd_res.status == "api_error"
     assert tpd_client.calls == 1
-
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
     results = [
@@ -413,7 +398,6 @@ def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
     assert m.correct_count == 1
     assert m.incorrect_count == 1
     assert m.api_error_count == 1
-    # API error MUST NOT reduce accuracy below 50.0%
     assert m.overall_accuracy == 50.0
     assert m.avg_latency_ms == 300.0
     assert m.min_latency_ms == 200.0

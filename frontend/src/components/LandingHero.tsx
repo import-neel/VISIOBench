@@ -67,17 +67,14 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
 
   return (
     <div className="relative min-h-screen w-full bg-[#050505] p-3 sm:p-4 flex flex-col justify-between overflow-hidden">
-      {/* Subtle outer frame matching reference + interactive hover graph/math canvas */}
       <div
         ref={stageRef}
         onMouseMove={handleStageMouseMove}
         onMouseLeave={handleStageMouseLeave}
         className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-4 sm:py-5 overflow-hidden"
       >
-        {/* Interactive graphs, charts & math pop-up backdrop on mouse hover */}
         <InteractiveChartBackdrop mousePos={bgMouse} theme={theme} />
 
-        {/* Top subtle bar */}
         <div className="relative z-20 w-full max-w-6xl flex flex-wrap items-center justify-between gap-3 text-[11px] uppercase tracking-[0.18em] text-[#656565]">
           <span className="font-mono-tech">VISIOBENCH // V1.0</span>
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
@@ -103,7 +100,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
           </div>
         </div>
 
-        {/* Giant low-opacity background wordmark */}
         <div
           aria-hidden="true"
           className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0"
@@ -113,7 +109,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
           </span>
         </div>
 
-        {/* Central floating 3D-tilting editorial specimen card */}
         <div
           className="relative z-10 w-full max-w-[450px] my-2"
           style={{ perspective: "1200px" }}
@@ -131,7 +126,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               background: "var(--vb-specimen-gradient)",
             }}
           >
-            {/* Cursor specular light reflection & curved-page sheen */}
             <div
               className="pointer-events-none absolute inset-0 rounded-[14px] transition-opacity duration-300"
               style={{
@@ -148,7 +142,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
             />
 
             <div className="relative z-10 flex flex-col gap-3.5">
-              {/* Editorial display headline */}
               <div className="space-y-0.5">
                 <p className="font-display text-lg sm:text-xl font-normal tracking-tight text-[#A0A0A0]">
                   Automated Visual Benchmark
@@ -163,14 +156,12 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                 </h1>
               </div>
 
-              {/* Compact metadata list */}
               <div className="text-[11px] leading-snug text-[#A0A0A0] space-y-0.5 font-mono-tech">
                 <p>By VISIOBENCH Pipeline</p>
                 <p>Charts: Bar · Line · Grouped · Pie · Scatter</p>
                 <p>Ground Truth: Deterministic NumPy / Pandas</p>
               </div>
 
-              {/* Grayscale chart specimen frame */}
               <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0B]/85 p-2.5">
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-mono-tech text-[9px] uppercase tracking-[0.18em] text-[#656565]">
@@ -229,7 +220,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                 )}
               </div>
 
-              {/* Concise description + CTA row */}
               <div className="flex flex-col gap-3 pt-0.5">
                 <p className="text-xs leading-relaxed text-[#A0A0A0]">
                   Reproducible synthetic chart generation, independent ground-truth verification,
@@ -254,7 +244,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                 </div>
               </div>
 
-              {/* Card bottom edition stamp */}
               <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-[10px] font-mono-tech text-[#656565]">
                 <span>VISIOBENCH · EDITION 01</span>
                 <span>EVALUATION ENGINE</span>
@@ -263,7 +252,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
           </div>
         </div>
 
-        {/* Bottom credits */}
         <footer className="relative z-20 text-center space-y-0.5 text-[11px] leading-snug text-[#A0A0A0]">
           <p>Made with ❤️</p>
           <p className="text-[#656565] text-[10px] uppercase tracking-[0.18em]">By</p>

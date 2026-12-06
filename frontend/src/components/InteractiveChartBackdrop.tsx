@@ -214,7 +214,6 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
         ctx.lineTo(-w / 2, h / 2);
         ctx.stroke();
 
-        // Trend line
         ctx.strokeStyle = isLight
           ? `rgba(77, 124, 15, ${Math.min(0.75, alpha * 1.4)})`
           : `rgba(163, 230, 53, ${alpha * 0.65})`;
@@ -292,7 +291,6 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
 
       const m = mouseRef.current;
 
-      // Subtle cursor radial illumination grid dots on background
       if (m.active) {
         const isLight = themeRef.current === "light";
         const grad = ctx.createRadialGradient(m.x, m.y, 10, m.x, m.y, 260);
@@ -308,7 +306,6 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
 
-        // Subtle local coordinate grid ticks near cursor
         const step = 36;
         const startX = Math.max(0, Math.floor((m.x - 200) / step) * step);
         const endX = Math.min(w, m.x + 200);
@@ -338,7 +335,6 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
         }
       }
 
-      // Update & draw spawned charts/math specimens
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
         const age = now - it.bornAt;
@@ -347,7 +343,6 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
           continue;
         }
         const progress = age / it.ttl;
-        // Smooth pop-in (first 18%) and gradual fade-out
         const envelope =
           progress < 0.18
             ? progress / 0.18

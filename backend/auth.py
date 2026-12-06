@@ -20,19 +20,16 @@ from backend.config import DATA_DIR
 
 DB_PATH = DATA_DIR / "visiobench_users.db"
 SECRET_PATH = DATA_DIR / ".auth_secret"
-TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
-
+TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7
 
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     email: str = Field(min_length=4, max_length=160)
     password: str = Field(min_length=6, max_length=128)
 
-
 class LoginRequest(BaseModel):
     email: str = Field(min_length=4, max_length=160)
     password: str = Field(min_length=1, max_length=128)
-
 
 class AuthUser(BaseModel):
     id: int
@@ -40,15 +37,12 @@ class AuthUser(BaseModel):
     email: str
     created_at: str
 
-
 class AuthResponse(BaseModel):
     token: str
     user: AuthUser
 
-
 def _get_db_path() -> Path:
     return DB_PATH
-
 
 def _get_auth_secret() -> bytes:
     env_secret = os.getenv("VISIOBENCH_AUTH_SECRET", "").strip()
@@ -60,7 +54,6 @@ def _get_auth_secret() -> bytes:
     generated = secrets.token_urlsafe(48)
     SECRET_PATH.write_text(generated, encoding="utf-8")
     return generated.encode("utf-8")
-
 
 def _connect() -> sqlite3.Connection:
     path = _get_db_path()
@@ -81,12 +74,10 @@ def _connect() -> sqlite3.Connection:
     conn.commit()
     return conn
 
-
 def _hash_password(password: str, salt: bytes | None = None) -> str:
     salt_bytes = salt or secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_bytes, 200_000)
     return f"pbkdf2_sha256${salt_bytes.hex()}${dk.hex()}"
-
 
 def _verify_password(password: str, stored_hash: str) -> bool:
     try:
@@ -99,15 +90,12 @@ def _verify_password(password: str, stored_hash: str) -> bool:
     except Exception:
         return False
 
-
 def _b64u_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
 
 def _b64u_decode(text: str) -> bytes:
     padding = "=" * (-len(text) % 4)
     return base64.urlsafe_b64decode((text + padding).encode("ascii"))
-
 
 def create_session_token(user: AuthUser) -> str:
     payload: dict[str, Any] = {
@@ -119,7 +107,6 @@ def create_session_token(user: AuthUser) -> str:
     encoded_payload = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = hmac.new(_get_auth_secret(), encoded_payload.encode("ascii"), hashlib.sha256).digest()
     return f"{encoded_payload}.{_b64u_encode(sig)}"
-
 
 def verify_session_token(token: str) -> AuthUser | None:
     if not token or "." not in token:
@@ -152,7 +139,6 @@ def verify_session_token(token: str) -> AuthUser | None:
     except Exception:
         return None
 
-
 def register_user(req: RegisterRequest) -> AuthResponse:
     norm_email = req.email.strip().lower()
     if "@" not in norm_email or "." not in norm_email.split("@")[-1]:
@@ -179,7 +165,6 @@ def register_user(req: RegisterRequest) -> AuthResponse:
             created_at=now_iso,
         )
     return AuthResponse(token=create_session_token(user), user=user)
-
 
 def authenticate_user(req: LoginRequest) -> AuthResponse | None:
     norm_email = req.email.strip().lower()

@@ -36,3 +36,8 @@ Every chart receives verifiable questions drawn across five reasoning categories
 - **Trend/Correlation Responses:** Matches canonical directional phrases and explicit aliases while checking for negation/opposition contradictions.
 - **API Error Isolation:** Exceptions (`api_error`), empty outputs (`missing_response`), and skipped items (`unevaluated`) are recorded separately and excluded from the accuracy denominator:
   $$\text{Accuracy} = \frac{\text{Correct}}{\text{Correct} + \text{Incorrect}} \times 100\%$$
+
+## 5. Multi-Provider Visual-Only Batching & Held-Until-Complete Evaluation
+
+- Questions referencing the same `chart_id` are evaluated together in a single structured JSON call per chart PNG (with automatic per-question fallback if any answer is omitted), avoiding redundant image encoding while preserving full 160-DPI resolution.
+- Partial metrics and row-by-row results are withheld while scanning is active (`status == "running"`) and published together once every chart in the batch completes.
