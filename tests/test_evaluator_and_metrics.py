@@ -1,0 +1,192 @@
+"""Tests for model evaluator (API key & failure handling), metrics, and exports."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+import pytest
+
+from backend.metrics import compute_metrics
+from backend.model_evaluator import (
+    MissingApiKeyError,
+    evaluate_batch,
+    evaluate_single_question,
+    resolve_api_key,
+)
+from backend.models import BenchmarkRun, QuestionEvaluationResult
+from backend.pipeline import generate_benchmark_batch
+from backend.storage import export_batch_zip, export_run_csv, export_run_markdown_report
+
+
+class _FakeModels:
+    def __init__(self, behavior: str):
+        self.behavior = behavior
+        self.calls = 0
+
+    def generate_content(self, model: str, contents, config):
+        self.calls += 1
+        if self.behavior == "raise":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        if self.behavior == "empty":
+            return SimpleNamespace(text="   ")
+        return SimpleNamespace(text=self.behavior)
+
+
+class _FakeClient:
+    def __init__(self, behavior: str):
+        self.models = _FakeModels(behavior)
+
+
+def test_missing_api_key_handling(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(MissingApiKeyError):
+        resolve_api_key(None)
+    assert resolve_api_key("test_key_123") == "test_key_123"
+
+
+def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
+    batch = generate_benchmark_batch(
+        num_charts=1,
+        chart_types=["bar"],
+        complexity="low",
+        seed=42,
+        questions_per_chart=3,
+        charts_dir=tmp_path / "charts",
+        datasets_dir=tmp_path / "datasets",
+        questions_dir=tmp_path / "questions",
+        persist=False,
+    )
+    ds = batch.datasets[0]
+    q0 = batch.questions[0]
+    gt0_ans = q0.ground_truth.canonical_display
+
+    ok_res = evaluate_single_question(
+        client=_FakeClient(f"ANSWER: {gt0_ans}\nREASONING: Seen directly."),
+        model_name="gemini-2.5-flash",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+    )
+    assert ok_res.status == "correct"
+    assert ok_res.is_correct is True
+    assert ok_res.latency_ms is not None
+
+    err_res = evaluate_single_question(
+        client=_FakeClient("raise"),
+        model_name="gemini-2.5-flash",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+    )
+    assert err_res.status == "api_error"
+    assert err_res.is_correct is None
+    assert "RESOURCE_EXHAUSTED" in (err_res.error_message or "")
+
+    empty_res = evaluate_single_question(
+        client=_FakeClient("empty"),
+        model_name="gemini-2.5-flash",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+    )
+    assert empty_res.status == "missing_response"
+    assert empty_res.is_correct is None
+
+
+def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
+    results = [
+        QuestionEvaluationResult(
+            question_id="q1",
+            chart_id="c1",
+            chart_type="bar",
+            complexity="low",
+            category="max_min",
+            question_text="Q1?",
+            answer_type="label",
+            expected_answer="North",
+            raw_model_response="ANSWER: North",
+            parsed_model_answer="North",
+            status="correct",
+            is_correct=True,
+            latency_ms=200.0,
+        ),
+        QuestionEvaluationResult(
+            question_id="q2",
+            chart_id="c1",
+            chart_type="bar",
+            complexity="low",
+            category="value_extraction",
+            question_text="Q2?",
+            answer_type="number",
+            expected_answer="50",
+            raw_model_response="ANSWER: 40",
+            parsed_model_answer="40",
+            status="incorrect",
+            is_correct=False,
+            latency_ms=400.0,
+            failure_type="numerical_reading_error",
+            mismatch_reason="Off by 10",
+            numeric_error=-10.0,
+        ),
+        QuestionEvaluationResult(
+            question_id="q3",
+            chart_id="c1",
+            chart_type="bar",
+            complexity="low",
+            category="aggregation",
+            question_text="Q3?",
+            answer_type="number",
+            expected_answer="100",
+            status="api_error",
+            is_correct=None,
+            latency_ms=50.0,
+            error_message="Timeout",
+        ),
+    ]
+    m = compute_metrics(results)
+    assert m.total_questions == 3
+    assert m.evaluated_valid == 2
+    assert m.correct_count == 1
+    assert m.incorrect_count == 1
+    assert m.api_error_count == 1
+    # API error MUST NOT reduce accuracy below 50.0%
+    assert m.overall_accuracy == 50.0
+    assert m.avg_latency_ms == 300.0
+    assert m.min_latency_ms == 200.0
+    assert m.max_latency_ms == 400.0
+    assert len(m.failure_patterns) == 1
+    assert m.failure_patterns[0].pattern == "numerical_reading_error"
+
+    run = BenchmarkRun(
+        run_id="run_test_001",
+        batch_id="batch_test_001",
+        model_name="gemini-2.5-flash",
+        status="completed_with_errors",
+        created_at="2026-12-06T00:00:00Z",
+        completed_at="2026-12-06T00:01:00Z",
+        config={"model_name": "gemini-2.5-flash"},
+        total_questions=3,
+        completed_questions=3,
+        results=results,
+        metrics=m,
+    )
+    csv_out = export_run_csv(run)
+    assert "run_test_001" in csv_out
+    assert "numerical_reading_error" in csv_out
+    md_out = export_run_markdown_report(run)
+    assert "50.00%" in md_out
+    assert "API Errors (Excluded from Accuracy)" in md_out
+
+    batch = generate_benchmark_batch(
+        num_charts=2,
+        chart_types=["bar", "line"],
+        complexity="low",
+        seed=10,
+        questions_per_chart=2,
+        charts_dir=tmp_path / "c",
+        datasets_dir=tmp_path / "d",
+        questions_dir=tmp_path / "q",
+        persist=False,
+    )
+    zbytes = export_batch_zip(batch, charts_dir=tmp_path / "c")
+    assert len(zbytes) > 1000
+    assert evaluate_batch(batch.questions[:1], {d.chart_id: d for d in batch.datasets}, client=_FakeClient("ANSWER: 10"), charts_dir=tmp_path / "c", request_delay_ms=0)[0].question_id == batch.questions[0].question.question_id
