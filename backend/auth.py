@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from backend.config import DATA_DIR
+from backend.config import DATA_DIR, IS_VERCEL
 
 DB_PATH = DATA_DIR / "visiobench_users.db"
 SECRET_PATH = DATA_DIR / ".auth_secret"
@@ -102,6 +102,7 @@ def create_session_token(user: AuthUser) -> str:
         "sub": user.id,
         "name": user.name,
         "email": user.email,
+        "created_at": user.created_at,
         "exp": int(time.time()) + TOKEN_TTL_SECONDS,
     }
     encoded_payload = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
@@ -128,14 +129,21 @@ def verify_session_token(token: str) -> AuthUser | None:
                 "SELECT id, name, email, created_at FROM users WHERE id = ?",
                 (user_id,),
             ).fetchone()
-            if row is None:
-                return None
+            if row is not None:
+                return AuthUser(
+                    id=int(row["id"]),
+                    name=str(row["name"]),
+                    email=str(row["email"]),
+                    created_at=str(row["created_at"]),
+                )
+        if IS_VERCEL:
             return AuthUser(
-                id=int(row["id"]),
-                name=str(row["name"]),
-                email=str(row["email"]),
-                created_at=str(row["created_at"]),
+                id=user_id,
+                name=str(payload.get("name") or "Researcher"),
+                email=str(payload.get("email") or ""),
+                created_at=str(payload.get("created_at") or ""),
             )
+        return None
     except Exception:
         return None
 

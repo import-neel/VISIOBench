@@ -6,9 +6,10 @@ import type { BenchmarkRun, RunSummary } from "../types";
 
 interface FailureAnalysisPageProps {
   runs: RunSummary[];
+  cachedRuns?: Record<string, BenchmarkRun>;
 }
 
-export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs }) => {
+export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs, cachedRuns }) => {
   const [selectedRunId, setSelectedRunId] = useState<string>(runs[0]?.run_id || "");
   const [runDetail, setRunDetail] = useState<BenchmarkRun | null>(null);
 
@@ -23,8 +24,17 @@ export const FailureAnalysisPage: React.FC<FailureAnalysisPageProps> = ({ runs }
       setRunDetail(null);
       return;
     }
-    api.getEvaluation(selectedRunId).then(setRunDetail).catch(() => setRunDetail(null));
-  }, [selectedRunId]);
+    const cached = cachedRuns?.[selectedRunId];
+    if (cached) {
+      setRunDetail(cached);
+    }
+    api
+      .getEvaluation(selectedRunId)
+      .then(setRunDetail)
+      .catch(() => {
+        if (!cached) setRunDetail(null);
+      });
+  }, [selectedRunId, cachedRuns]);
 
   if (runs.length === 0) {
     return (

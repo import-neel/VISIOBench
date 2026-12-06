@@ -8,9 +8,10 @@ import type { BenchmarkRun, RunSummary } from "../types";
 interface ResultsPageProps {
   runs: RunSummary[];
   initialRunId?: string | null;
+  cachedRuns?: Record<string, BenchmarkRun>;
 }
 
-export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) => {
+export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId, cachedRuns }) => {
   const [selectedRunId, setSelectedRunId] = useState<string>(initialRunId || runs[0]?.run_id || "");
   const [runDetail, setRunDetail] = useState<BenchmarkRun | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -27,13 +28,19 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
       setRunDetail(null);
       return;
     }
-    setLoading(true);
+    const cached = cachedRuns?.[selectedRunId];
+    if (cached) {
+      setRunDetail(cached);
+    }
+    setLoading(!cached);
     api
       .getEvaluation(selectedRunId)
       .then(setRunDetail)
-      .catch(() => setRunDetail(null))
+      .catch(() => {
+        if (!cached) setRunDetail(null);
+      })
       .finally(() => setLoading(false));
-  }, [selectedRunId]);
+  }, [selectedRunId, cachedRuns]);
 
   if (runs.length === 0) {
     return (

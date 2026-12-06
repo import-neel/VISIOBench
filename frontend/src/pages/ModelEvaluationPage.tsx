@@ -100,7 +100,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           (u) => runningIds.includes(u.run_id) && u.status !== "running"
         );
         if (newlyFinished.length > 0 && updated.every((u) => u.status !== "running")) {
-          onRunCompleted(newlyFinished[newlyFinished.length - 1]);
+          updated.forEach((u) => onRunCompleted(u));
         }
       } catch {
         window.clearInterval(timer);
@@ -176,6 +176,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         model_name: string;
         status: string;
         total_questions: number;
+        run?: BenchmarkRun;
       }>[] = [];
 
       if (needsGemini) {
@@ -210,8 +211,13 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
       }
 
       const started = await Promise.all(requests);
-      const initialRuns = await Promise.all(started.map((s) => api.getEvaluation(s.run_id)));
+      const initialRuns = await Promise.all(
+        started.map((s) => (s.run ? Promise.resolve(s.run) : api.getEvaluation(s.run_id)))
+      );
       setActiveRuns(initialRuns);
+      if (initialRuns.length > 0 && initialRuns.every((r) => r.status !== "running")) {
+        initialRuns.forEach((r) => onRunCompleted(r));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start evaluation.");
     } finally {
@@ -471,7 +477,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               className="inline-flex items-center gap-2 rounded-md bg-[#F5F5F5] px-5 py-2.5 text-xs font-semibold text-[#050505] hover:bg-[#A3E635] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              {anyRunning
+              {(starting || anyRunning)
                 ? "Evaluation Running..."
                 : evalMode === "both"
                 ? `Compare ${effectiveGemini} vs ${effectiveGroq}`

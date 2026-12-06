@@ -55,6 +55,7 @@ export function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [latestBatch, setLatestBatch] = useState<DatasetBatch | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [cachedRuns, setCachedRuns] = useState<Record<string, BenchmarkRun>>({});
   const [loading, setLoading] = useState(true);
   const [generatingQuick, setGeneratingQuick] = useState(false);
   const [resettingWorkspace, setResettingWorkspace] = useState(false);
@@ -129,6 +130,7 @@ export function App() {
     setRuns([]);
     setLatestBatch(null);
     setSelectedRunId(null);
+    setCachedRuns({});
   };
 
   const handleLaunchFromCover = (target?: "overview" | "datasets" | "methodology") => {
@@ -227,6 +229,7 @@ export function App() {
   };
 
   const handleRunCompleted = async (run: BenchmarkRun) => {
+    setCachedRuns((prev) => ({ ...prev, [run.run_id]: run }));
     setSelectedRunId(run.run_id);
     await refreshAll();
   };
@@ -307,9 +310,11 @@ export function App() {
               />
             )}
             {activePage === "results" && (
-              <ResultsPage runs={runs} initialRunId={selectedRunId} />
+              <ResultsPage runs={runs} initialRunId={selectedRunId} cachedRuns={cachedRuns} />
             )}
-            {activePage === "failures" && <FailureAnalysisPage runs={runs} />}
+            {activePage === "failures" && (
+              <FailureAnalysisPage runs={runs} cachedRuns={cachedRuns} />
+            )}
             {activePage === "explorer" && <DatasetExplorerPage batches={batches} />}
             {activePage === "methodology" && <MethodologyPage />}
             </main>

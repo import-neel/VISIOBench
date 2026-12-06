@@ -32,6 +32,7 @@ from backend.config import (
     DEFAULT_GROQ_MODEL,
     DEFAULT_MODEL,
     FRONTEND_DIST_DIR,
+    IS_VERCEL,
     QUESTIONS_DIR,
     RESULTS_DIR,
     SUGGESTED_GROQ_MODELS,
@@ -629,6 +630,19 @@ def api_start_evaluation(
 
     with _RUNS_LOCK:
         _ACTIVE_RUNS[run_id] = (ws.workspace_id, run_obj)
+
+    if IS_VERCEL or bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV")):
+        _execute_evaluation_run(run_id, ws, effective_config, active_provider, resolved_key)
+        completed_run = _get_run_state(run_id, ws)
+        return {
+            "run_id": run_id,
+            "batch_id": target_batch_id,
+            "provider": active_provider,
+            "model_name": effective_config.model_name,
+            "status": completed_run.status if completed_run else "completed",
+            "total_questions": len(questions),
+            "run": completed_run.model_dump() if completed_run else None,
+        }
 
     background_tasks.add_task(
         _execute_evaluation_run, run_id, ws, effective_config, active_provider, resolved_key

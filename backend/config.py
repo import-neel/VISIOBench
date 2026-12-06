@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-DATA_DIR = PROJECT_ROOT / "data"
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+_RUNTIME_ROOT = (
+    Path(os.getenv("VISIOBENCH_DATA_DIR", str(Path(tempfile.gettempdir()) / "visiobench")))
+    if IS_VERCEL
+    else PROJECT_ROOT
+)
+
+DATA_DIR = _RUNTIME_ROOT / "data"
 CHARTS_DIR = DATA_DIR / "generated_charts"
 DATASETS_DIR = DATA_DIR / "datasets"
 QUESTIONS_DIR = DATA_DIR / "questions"
-RESULTS_DIR = PROJECT_ROOT / "results"
+RESULTS_DIR = _RUNTIME_ROOT / "results"
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 
 for _directory in (CHARTS_DIR, DATASETS_DIR, QUESTIONS_DIR, RESULTS_DIR):

@@ -157,6 +157,7 @@ export const api = {
       model_name: string;
       status: string;
       total_questions: number;
+      run?: BenchmarkRun;
     }>("/api/evaluations/run", {
       method: "POST",
       headers,
