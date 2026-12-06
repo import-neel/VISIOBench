@@ -45,7 +45,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
   return (
     <div className="relative min-h-screen w-full bg-[#050505] p-3 sm:p-5 flex flex-col justify-between overflow-hidden">
       {/* Subtle outer frame matching reference */}
-      <div className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-5 sm:py-6 overflow-hidden">
+      <div className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-4 sm:py-5 overflow-hidden">
         {/* Top subtle bar */}
         <div className="relative z-20 w-full max-w-6xl flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-[#656565]">
           <span className="font-mono-tech">VISIOBENCH // V1.0</span>
@@ -83,14 +83,14 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
 
         {/* Central floating 3D-tilting editorial specimen card */}
         <div
-          className="relative z-10 w-full max-w-[470px] my-6"
+          className="relative z-10 w-full max-w-[460px] my-3"
           style={{ perspective: "1200px" }}
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
         >
           <div
             ref={cardRef}
-            className={`relative rounded-[14px] border border-white/[0.11] p-6 sm:p-7 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-transform duration-200 ease-out ${
+            className={`relative rounded-[14px] border border-white/[0.11] p-5 sm:p-6 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-transform duration-200 ease-out ${
               tilt.hovering ? "" : "animate-float-slow"
             }`}
             style={{
@@ -232,8 +232,14 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
           </div>
         </div>
 
-        {/* Clean vertical centering spacer */}
-        <div className="h-2" aria-hidden="true" />
+        {/* Bottom credits */}
+        <footer className="relative z-20 text-center space-y-0.5 text-[11px] leading-snug text-[#A0A0A0]">
+          <p>Made with ❤️ </p>
+          <p className="text-[#656565] text-[10px] uppercase tracking-[0.18em]">By</p>
+          <p className="font-mono-tech text-[11px] tracking-[0.08em] text-[#D4D4D4]">
+            Abdeali, Farhan, Neelavo, Shaurya
+          </p>
+        </footer>
       </div>
     </div>
   );
