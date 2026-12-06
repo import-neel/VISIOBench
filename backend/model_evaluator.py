@@ -5,10 +5,13 @@ from __future__ import annotations
 import base64
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Literal
 from PIL import Image
+
+import httpx  # Pre-load httpx safely to avoid concurrent lazy-import races across threads
 
 from backend.answer_checker import check_answer
 from backend.config import CHARTS_DIR, DEFAULT_MODEL
@@ -59,16 +62,21 @@ def resolve_api_key(
     return key
 
 
+_CLIENT_INIT_LOCK = threading.Lock()
+
+
 def create_genai_client(api_key: str) -> Any:
-    """Create a Google Gen AI SDK client."""
-    from google import genai
-    return genai.Client(api_key=api_key)
+    """Create a Google Gen AI SDK client (thread-safe import)."""
+    with _CLIENT_INIT_LOCK:
+        from google import genai
+        return genai.Client(api_key=api_key)
 
 
 def create_openai_client(api_key: str) -> Any:
-    """Create an OpenAI Python SDK client (retries managed by evaluator loop)."""
-    from openai import OpenAI
-    return OpenAI(api_key=api_key, max_retries=0)
+    """Create an OpenAI Python SDK client (thread-safe import, evaluator manages retries)."""
+    with _CLIENT_INIT_LOCK:
+        from openai import OpenAI
+        return OpenAI(api_key=api_key, max_retries=0)
 
 
 def create_provider_client(provider: ProviderName, api_key: str) -> Any:
@@ -139,7 +147,7 @@ def _extract_retry_delay_seconds(error_text: str, fallback_s: float) -> float:
     if match:
         try:
             parsed = float(match.group(1))
-            return min(65.0, max(1.0, parsed + 1.5))
+            return min(75.0, max(1.0, parsed + 2.0))
         except ValueError:
             pass
     return fallback_s
@@ -277,9 +285,10 @@ def evaluate_single_question(
                 break
             except Exception as exc:
                 msg = str(exc).upper()
-                is_billing_exhausted = any(
+                has_retry_hint = "RETRY IN" in msg or "REQUESTSPERMINUTE" in msg or "PER MINUTE" in msg
+                is_billing_exhausted = not has_retry_hint and any(
                     term in msg
-                    for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA", "CHECK YOUR PLAN AND BILLING")
+                    for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
                 )
                 is_transient = (
                     not is_billing_exhausted

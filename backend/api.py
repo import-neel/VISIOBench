@@ -181,6 +181,7 @@ def _execute_evaluation_run(
         client = create_genai_client(api_key)
     results: list[QuestionEvaluationResult] = []
 
+    fatal_reason: str | None = None
     try:
         for idx, item in enumerate(questions, start=1):
             ds = datasets_by_id[item.question.chart_id]
@@ -194,6 +195,44 @@ def _execute_evaluation_run(
                 provider=provider,
             )
             results.append(res)
+
+            # Stop early if provider returned a fatal billing/auth error (e.g. 0 credits)
+            err_upper = (res.error_message or "").upper()
+            if res.status == "api_error" and any(
+                k in err_upper
+                for k in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA", "INVALID_API_KEY", "INCORRECT API KEY")
+            ):
+                fatal_reason = res.error_message
+                for rem_item in questions[idx:]:
+                    rq = rem_item.question
+                    rgt = rem_item.ground_truth
+                    rds = datasets_by_id[rq.chart_id]
+                    results.append(
+                        QuestionEvaluationResult(
+                            question_id=rq.question_id,
+                            chart_id=rq.chart_id,
+                            chart_type=rq.chart_type,
+                            complexity=rq.complexity,
+                            category=rq.category,
+                            question_text=rq.question_text,
+                            answer_type=rq.answer_type,
+                            expected_answer=rgt.canonical_display,
+                            unit=rgt.unit,
+                            status="unevaluated",
+                            is_correct=None,
+                            error_message="Skipped after fatal provider billing/auth error.",
+                            computation_trace=rgt.computation_trace,
+                            image_filename=rds.image_filename,
+                        )
+                    )
+                with _RUNS_LOCK:
+                    _, run_obj = _ACTIVE_RUNS[run_id]
+                    run_obj.completed_questions = len(questions)
+                    run_obj.results = list(results)
+                    run_obj.metrics = compute_metrics(results)
+                    run_obj.error_summary = fatal_reason
+                break
+
             live_metrics = compute_metrics(results)
             with _RUNS_LOCK:
                 _, run_obj = _ACTIVE_RUNS[run_id]
@@ -205,7 +244,11 @@ def _execute_evaluation_run(
                 time.sleep(config.request_delay_ms / 1000.0)
 
         final_metrics = compute_metrics(results)
-        has_api_errs = final_metrics.api_error_count > 0 or final_metrics.missing_response_count > 0
+        has_api_errs = (
+            final_metrics.api_error_count > 0
+            or final_metrics.missing_response_count > 0
+            or final_metrics.unevaluated_count > 0
+        )
         final_status = "completed_with_errors" if has_api_errs else "completed"
         with _RUNS_LOCK:
             _, run_obj = _ACTIVE_RUNS[run_id]
@@ -213,6 +256,8 @@ def _execute_evaluation_run(
             run_obj.completed_at = datetime.now(timezone.utc).isoformat()
             run_obj.results = results
             run_obj.metrics = final_metrics
+            if fatal_reason:
+                run_obj.error_summary = fatal_reason
             save_run(run_obj, results_dir=ws.results_dir)
     except Exception as exc:
         with _RUNS_LOCK:

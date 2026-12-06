@@ -167,7 +167,34 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert retried.status == "correct"
     assert flaky_client.models.calls == 2
-    assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 20.0
+    assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 20.5
+
+    # Gemini Free Tier RPM 429 (even containing "billing details") MUST still retry
+    class _GeminiRpmModels:
+        def __init__(self):
+            self.calls = 0
+
+        def generate_content(self, model, contents, config):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError(
+                    "429 RESOURCE_EXHAUSTED. You exceeded your current quota, please check your plan and billing details. "
+                    "GenerateRequestsPerMinute limit exceeded on Free Tier. Please retry in 0.01s."
+                )
+            return SimpleNamespace(text=f"ANSWER: {gt0_ans}\nREASONING: Passed after RPM reset.")
+
+    rpm_client = SimpleNamespace(models=_GeminiRpmModels())
+    rpm_res = evaluate_single_question(
+        client=rpm_client,
+        model_name="gemini-3.5-flash-lite",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+        max_retries=2,
+        retry_delay_s=0.01,
+    )
+    assert rpm_res.status == "correct"
+    assert rpm_client.models.calls == 2
 
     # Billing / no-credits 429 must fail fast without retrying
     class _NoCreditCompletions:

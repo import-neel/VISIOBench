@@ -663,6 +663,16 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               />
             </div>
 
+            {activeRun.error_summary && (
+              <div className="rounded-md border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-300 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-[#F5F5F5]">Provider halted early:</span>{" "}
+                  {activeRun.error_summary}
+                </div>
+              </div>
+            )}
+
             {activeRun.metrics && (
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
