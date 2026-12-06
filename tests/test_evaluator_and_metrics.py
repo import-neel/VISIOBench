@@ -169,6 +169,29 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert flaky_client.models.calls == 2
     assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 20.0
 
+    # Billing / no-credits 429 must fail fast without retrying
+    class _NoCreditCompletions:
+        def __init__(self):
+            self.calls = 0
+
+        def create(self, **kwargs):
+            self.calls += 1
+            raise RuntimeError("Error code: 429 - You have no credits remaining.")
+
+    no_credit_client = SimpleNamespace(chat=SimpleNamespace(completions=_NoCreditCompletions()))
+    fast_fail = evaluate_single_question(
+        client=no_credit_client,
+        model_name="gpt-4o-mini",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+        provider="openai",
+        max_retries=3,
+        retry_delay_s=5.0,
+    )
+    assert fast_fail.status == "api_error"
+    assert no_credit_client.chat.completions.calls == 1
+
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
     results = [

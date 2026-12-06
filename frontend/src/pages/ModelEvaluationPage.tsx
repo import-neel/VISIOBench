@@ -352,10 +352,11 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             </div>
 
             {!openaiServerReady && (
-              <p className="text-[11px] text-[#A0A0A0] flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-[#A3E635] shrink-0" />
+              <p className="text-[11px] leading-relaxed text-[#A0A0A0]">
+                <KeyRound className="inline w-3.5 h-3.5 text-[#A3E635] mr-1.5 align-text-bottom" />
                 Paste your <code className="text-[#E5E5E5]">sk-...</code> key below (stored in
-                browser sessionStorage only) or set <code className="text-[#E5E5E5]">OPENAI_API_KEY</code> in{" "}
+                browser sessionStorage only) or set{" "}
+                <code className="text-[#E5E5E5]">OPENAI_API_KEY</code> in{" "}
                 <code className="text-[#E5E5E5]">.env</code>.
               </p>
             )}
@@ -455,15 +456,15 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           {needsOpenai && (
             <>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-                    ChatGPT (OpenAI) Model
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0] whitespace-nowrap">
+                    ChatGPT Model
                   </label>
                   <button
                     type="button"
                     onClick={() => handleRefreshModels("openai")}
                     disabled={refreshingOpenai}
-                    className="inline-flex items-center gap-1 font-mono-tech text-[10px] text-[#A3E635] hover:underline disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 font-mono-tech text-[10px] text-[#A3E635] hover:underline disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
                     <RefreshCw className={`w-2.5 h-2.5 ${refreshingOpenai ? "animate-spin" : ""}`} />
                     Discover Live

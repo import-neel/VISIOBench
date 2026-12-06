@@ -66,9 +66,9 @@ def create_genai_client(api_key: str) -> Any:
 
 
 def create_openai_client(api_key: str) -> Any:
-    """Create an OpenAI Python SDK client."""
+    """Create an OpenAI Python SDK client (retries managed by evaluator loop)."""
     from openai import OpenAI
-    return OpenAI(api_key=api_key)
+    return OpenAI(api_key=api_key, max_retries=0)
 
 
 def create_provider_client(provider: ProviderName, api_key: str) -> Any:
@@ -277,11 +277,18 @@ def evaluate_single_question(
                 break
             except Exception as exc:
                 msg = str(exc).upper()
+                is_billing_exhausted = any(
+                    term in msg
+                    for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA", "CHECK YOUR PLAN AND BILLING")
+                )
                 is_transient = (
-                    "429" in msg
-                    or "RESOURCE_EXHAUSTED" in msg
-                    or "RATE_LIMIT" in msg
-                    or "503" in msg
+                    not is_billing_exhausted
+                    and (
+                        "429" in msg
+                        or "RESOURCE_EXHAUSTED" in msg
+                        or "RATE_LIMIT" in msg
+                        or "503" in msg
+                    )
                 )
                 if is_transient and attempt < max_retries:
                     fallback = retry_delay_s * (attempt + 1)
