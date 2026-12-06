@@ -22,7 +22,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [customModel, setCustomModel] = useState<string>("");
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
   const [temperature, setTemperature] = useState<number>(0.0);
-  const [delayMs, setDelayMs] = useState<number>(350);
+  const [delayMs, setDelayMs] = useState<number>(500);
   const [sessionApiKey, setSessionApiKey] = useState<string>(() => {
     try {
       return window.sessionStorage.getItem("visiobench_session_api_key") || "";
@@ -325,12 +325,15 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             <input
               type="number"
               min={0}
-              max={5000}
-              step={50}
+              max={10000}
+              step={100}
               value={delayMs}
               onChange={(e) => setDelayMs(Number(e.target.value))}
               className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 text-xs text-[#F5F5F5]"
             />
+            <p className="text-[10px] text-[#656565]">
+              Auto-retries 429 rate limits; use 2000ms+ on free-tier keys for steady pacing.
+            </p>
           </div>
 
           <div className="lg:col-span-2 flex justify-end">

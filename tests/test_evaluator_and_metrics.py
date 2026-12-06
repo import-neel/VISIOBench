@@ -8,6 +8,7 @@ import pytest
 from backend.metrics import compute_metrics
 from backend.model_evaluator import (
     MissingApiKeyError,
+    _extract_retry_delay_seconds,
     evaluate_batch,
     evaluate_single_question,
     resolve_api_key,
@@ -115,6 +116,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert retried.status == "correct"
     assert flaky_client.models.calls == 2
+    assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 20.0
 
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):

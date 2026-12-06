@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -69,6 +70,21 @@ def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
     return discovered
 
 
+_RETRY_IN_RE = re.compile(r"retry\s*(?:in|delay['\":\s]+)\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+
+
+def _extract_retry_delay_seconds(error_text: str, fallback_s: float) -> float:
+    """Parse suggested retry wait from Gemini 429 error text when available."""
+    match = _RETRY_IN_RE.search(error_text or "")
+    if match:
+        try:
+            parsed = float(match.group(1))
+            return min(65.0, max(1.0, parsed + 1.5))
+        except ValueError:
+            pass
+    return fallback_s
+
+
 def evaluate_single_question(
     client: Any,
     model_name: str,
@@ -76,8 +92,8 @@ def evaluate_single_question(
     dataset: DatasetRecord,
     charts_dir: Path = CHARTS_DIR,
     temperature: float = 0.0,
-    max_retries: int = 2,
-    retry_delay_s: float = 4.0,
+    max_retries: int = 3,
+    retry_delay_s: float = 10.0,
 ) -> QuestionEvaluationResult:
     """Send chart image + question to Gemini and score against independent ground truth."""
     q = bundle_item.question
@@ -129,7 +145,9 @@ def evaluate_single_question(
                 msg = str(exc).upper()
                 is_transient = "429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg
                 if is_transient and attempt < max_retries:
-                    time.sleep(retry_delay_s * (attempt + 1))
+                    fallback = retry_delay_s * (attempt + 1)
+                    wait_s = _extract_retry_delay_seconds(str(exc), fallback)
+                    time.sleep(wait_s)
                     continue
                 raise
 
@@ -197,7 +215,7 @@ def evaluate_single_question(
             status="api_error",
             is_correct=None,
             latency_ms=latency_ms,
-            error_message=f"{type(exc).__name__}: {str(exc)[:300]}",
+            error_message=f"{type(exc).__name__}: {str(exc)[:650]}",
             computation_trace=gt.computation_trace,
             image_filename=dataset.image_filename,
         )
