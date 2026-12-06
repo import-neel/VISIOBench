@@ -70,12 +70,17 @@ class GroqClient:
         except Exception:
             pass
 
-        retry_after_s: float | None = None
-        for hdr in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
-            raw_val = resp.headers.get(hdr)
-            parsed = _parse_duration_seconds(raw_val or "")
+        retry_after_s: float | None = _parse_duration_seconds(resp.headers.get("retry-after") or "")
+        if retry_after_s is None or retry_after_s <= 0:
+            lower_err = err_msg.lower()
+            hdr = (
+                "x-ratelimit-reset-requests"
+                if ("requests per" in lower_err or "rpm" in lower_err or "rpd" in lower_err)
+                else "x-ratelimit-reset-tokens"
+            )
+            parsed = _parse_duration_seconds(resp.headers.get(hdr) or "")
             if parsed is not None and parsed > 0:
-                retry_after_s = max(retry_after_s or 0.0, parsed)
+                retry_after_s = parsed
 
         raise GroqApiError(
             f"Groq HTTP {resp.status_code}: {err_msg}",

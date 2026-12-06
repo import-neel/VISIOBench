@@ -313,6 +313,20 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
     # 1 grouped call (covers Q1+Q2) + 1 fallback call (for omitted Q3)
     assert client.calls == 2
 
+    # Verify Groq 429 header parser prefers retry-after and ignores daily request reset
+    import httpx
+    from backend.model_evaluator import GroqClient
+
+    gc = GroqClient("gsk_dummy")
+    fake_429 = httpx.Response(
+        status_code=429,
+        headers={"retry-after": "12", "x-ratelimit-reset-requests": "4m19s"},
+        json={"error": {"message": "Rate limit reached on tokens per minute (TPM). Try again in 12s."}},
+    )
+    with pytest.raises(GroqApiError) as ei:
+        gc._raise_for_response(fake_429)
+    assert ei.value.retry_after_s == 12.0
+
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):
     results = [
