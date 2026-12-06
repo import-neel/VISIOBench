@@ -73,8 +73,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div
         className="relative w-full max-w-[430px] rounded-[14px] border border-white/[0.14] p-6 sm:p-7 shadow-[0_32px_90px_rgba(0,0,0,0.9)] space-y-5"
         style={{
-          background:
-            "linear-gradient(125deg, #212121 0%, #141414 45%, #0E0E0E 100%)",
+          background: "var(--vb-auth-gradient)",
         }}
       >
         <div className="flex items-center justify-between">

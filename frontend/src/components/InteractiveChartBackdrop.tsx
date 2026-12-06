@@ -32,14 +32,18 @@ const MATH_FORMULAS = [
 
 interface InteractiveChartBackdropProps {
   mousePos: { x: number; y: number; active: boolean };
+  theme?: "dark" | "light";
 }
 
 export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> = ({
   mousePos,
+  theme = "dark",
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mouseRef = useRef(mousePos);
+  const themeRef = useRef(theme);
   mouseRef.current = mousePos;
+  themeRef.current = theme;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -110,13 +114,22 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
     };
 
     const drawMiniGraph = (item: SpawnedElement, alpha: number) => {
+      const isLight = themeRef.current === "light";
       ctx.save();
       ctx.translate(item.x, item.y);
       ctx.scale(item.scale, item.scale);
-      const strokeMain = `rgba(235, 235, 235, ${alpha})`;
-      const strokeMuted = `rgba(140, 140, 140, ${alpha * 0.65})`;
+      const strokeMain = isLight
+        ? `rgba(24, 24, 27, ${alpha * 1.1})`
+        : `rgba(235, 235, 235, ${alpha})`;
+      const strokeMuted = isLight
+        ? `rgba(82, 82, 91, ${alpha * 0.75})`
+        : `rgba(140, 140, 140, ${alpha * 0.65})`;
       const accentColor = item.accent
-        ? `rgba(163, 230, 53, ${Math.min(0.6, alpha * 1.35)})`
+        ? isLight
+          ? `rgba(77, 124, 15, ${Math.min(0.75, alpha * 1.5)})`
+          : `rgba(163, 230, 53, ${Math.min(0.6, alpha * 1.35)})`
+        : isLight
+        ? `rgba(39, 39, 42, ${alpha})`
         : `rgba(212, 212, 216, ${alpha * 0.9})`;
 
       if (item.kind === "math") {
@@ -265,9 +278,16 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
 
       // Subtle cursor radial illumination grid dots on background
       if (m.active) {
+        const isLight = themeRef.current === "light";
         const grad = ctx.createRadialGradient(m.x, m.y, 10, m.x, m.y, 260);
-        grad.addColorStop(0, "rgba(163, 230, 53, 0.06)");
-        grad.addColorStop(0.45, "rgba(255, 255, 255, 0.03)");
+        grad.addColorStop(
+          0,
+          isLight ? "rgba(77, 124, 15, 0.08)" : "rgba(163, 230, 53, 0.06)"
+        );
+        grad.addColorStop(
+          0.45,
+          isLight ? "rgba(17, 17, 17, 0.035)" : "rgba(255, 255, 255, 0.03)"
+        );
         grad.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
@@ -283,7 +303,9 @@ export const InteractiveChartBackdrop: React.FC<InteractiveChartBackdropProps> =
             const dist = Math.hypot(gx - m.x, gy - m.y);
             if (dist < 200) {
               const dotAlpha = (1 - dist / 200) * 0.22;
-              ctx.fillStyle = `rgba(220, 220, 220, ${dotAlpha})`;
+              ctx.fillStyle = isLight
+                ? `rgba(24, 24, 27, ${dotAlpha})`
+                : `rgba(220, 220, 220, ${dotAlpha})`;
               ctx.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
             }
           }

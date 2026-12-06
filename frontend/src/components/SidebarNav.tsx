@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { AuthUser } from "../types";
+import { ThemeToggle, type ThemeMode } from "./ThemeToggle";
 
 export type PageId =
   | "overview"
@@ -34,6 +35,8 @@ interface SidebarNavProps {
   isGuest: boolean;
   onSignOut: () => void;
   onOpenLogin: () => void;
+  theme: ThemeMode;
+  onChangeTheme: (theme: ThemeMode) => void;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
 }
@@ -58,6 +61,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   isGuest,
   onSignOut,
   onOpenLogin,
+  theme,
+  onChangeTheme,
   mobileOpen,
   setMobileOpen,
 }) => {
@@ -178,18 +183,21 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   return (
     <>
       {/* Mobile top bar */}
-      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[#1F1F1F] bg-[#0B0B0B]/95 backdrop-blur px-4 py-3">
+      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#1F1F1F] bg-[#0B0B0B]/95 backdrop-blur px-4 py-3">
         <span className="font-display text-base font-bold text-[#F5F5F5]">
           VISIOBENCH<span className="text-[#A3E635]">.</span>
         </span>
-        <button
-          onClick={() => setMobileOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded border border-[#262626] bg-[#111111] px-2.5 py-1.5 text-xs text-[#F5F5F5]"
-          aria-label="Open menu"
-        >
-          <Menu className="w-4 h-4" />
-          Menu
-        </button>
+        <div className="flex items-center gap-2">
+          <ThemeToggle theme={theme} onChangeTheme={onChangeTheme} />
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded border border-[#262626] bg-[#111111] px-2.5 py-1.5 text-xs text-[#F5F5F5]"
+            aria-label="Open menu"
+          >
+            <Menu className="w-4 h-4" />
+            Menu
+          </button>
+        </div>
       </div>
 
       {/* Desktop fixed sidebar */}

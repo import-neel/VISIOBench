@@ -3,10 +3,13 @@ import { ArrowUpRight, BookOpen } from "lucide-react";
 import type { AuthUser, OverviewResponse } from "../types";
 import { api } from "../api/client";
 import { InteractiveChartBackdrop } from "./InteractiveChartBackdrop";
+import { ThemeToggle, type ThemeMode } from "./ThemeToggle";
 
 interface LandingHeroProps {
   overview: OverviewResponse | null;
   currentUser: AuthUser | null;
+  theme: ThemeMode;
+  onChangeTheme: (theme: ThemeMode) => void;
   onLaunch: (targetPage?: "overview" | "datasets" | "methodology") => void;
   onOpenLogin: () => void;
 }
@@ -14,6 +17,8 @@ interface LandingHeroProps {
 export const LandingHero: React.FC<LandingHeroProps> = ({
   overview,
   currentUser,
+  theme,
+  onChangeTheme,
   onLaunch,
   onOpenLogin,
 }) => {
@@ -70,12 +75,13 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
         className="relative flex-1 rounded-2xl border border-[#161616] bg-[#070707] flex flex-col items-center justify-between px-4 py-4 sm:py-5 overflow-hidden"
       >
         {/* Interactive graphs, charts & math pop-up backdrop on mouse hover */}
-        <InteractiveChartBackdrop mousePos={bgMouse} />
+        <InteractiveChartBackdrop mousePos={bgMouse} theme={theme} />
 
         {/* Top subtle bar */}
-        <div className="relative z-20 w-full max-w-6xl flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-[#656565]">
+        <div className="relative z-20 w-full max-w-6xl flex flex-wrap items-center justify-between gap-3 text-[11px] uppercase tracking-[0.18em] text-[#656565]">
           <span className="font-mono-tech">VISIOBENCH // V1.0</span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <ThemeToggle theme={theme} onChangeTheme={onChangeTheme} />
             <button
               onClick={() => onLaunch("methodology")}
               className="hover:text-[#F5F5F5] transition-colors cursor-pointer"
@@ -122,8 +128,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
             style={{
               transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${tilt.hovering ? 1.012 : 1})`,
               transformStyle: "preserve-3d",
-              background:
-                "linear-gradient(118deg, #272727 0%, #191919 42%, #101010 78%, #1B1B1B 100%)",
+              background: "var(--vb-specimen-gradient)",
             }}
           >
             {/* Cursor specular light reflection & curved-page sheen */}

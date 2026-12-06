@@ -3,6 +3,7 @@ import { api, TOKEN_STORAGE_KEY } from "./api/client";
 import { AuthModal } from "./components/AuthModal";
 import { LandingHero } from "./components/LandingHero";
 import { SidebarNav, type PageId } from "./components/SidebarNav";
+import { ThemeToggle, type ThemeMode } from "./components/ThemeToggle";
 import { DatasetExplorerPage } from "./pages/DatasetExplorerPage";
 import { DatasetGenerationPage } from "./pages/DatasetGenerationPage";
 import { FailureAnalysisPage } from "./pages/FailureAnalysisPage";
@@ -30,6 +31,23 @@ export function App() {
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = window.localStorage.getItem("visiobench_theme");
+      return saved === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("theme-light", theme === "light");
+    try {
+      window.localStorage.setItem("visiobench_theme", theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -207,6 +225,8 @@ export function App() {
         <LandingHero
           overview={overview}
           currentUser={currentUser}
+          theme={theme}
+          onChangeTheme={setTheme}
           onLaunch={handleLaunchFromCover}
           onOpenLogin={() => {
             setPendingPage("overview");
@@ -230,11 +250,21 @@ export function App() {
               setAuthModalMode("login");
               setAuthModalOpen(true);
             }}
+            theme={theme}
+            onChangeTheme={setTheme}
             mobileOpen={mobileOpen}
             setMobileOpen={setMobileOpen}
           />
 
-          <main className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
+          <div className="flex-1 min-w-0 flex flex-col">
+            <header className="hidden lg:flex items-center justify-between border-b border-[#1A1A1A] bg-[#070707] px-10 py-3">
+              <span className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#656565]">
+                VISIOBENCH // {activePage.toUpperCase()}
+              </span>
+              <ThemeToggle theme={theme} onChangeTheme={setTheme} />
+            </header>
+
+            <main className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl mx-auto w-full">
             {activePage === "overview" && (
               <OverviewPage
                 overview={overview}
@@ -265,7 +295,8 @@ export function App() {
             {activePage === "failures" && <FailureAnalysisPage runs={runs} />}
             {activePage === "explorer" && <DatasetExplorerPage batches={batches} />}
             {activePage === "methodology" && <MethodologyPage />}
-          </main>
+            </main>
+          </div>
         </div>
       )}
 
