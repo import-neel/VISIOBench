@@ -1,4 +1,4 @@
-"""Real multimodal AI evaluation pipeline supporting Google Gemini and OpenAI ChatGPT."""
+"""Real multimodal AI evaluation pipeline supporting Google Gemini and Groq Vision."""
 
 from __future__ import annotations
 
@@ -17,11 +17,83 @@ from backend.answer_checker import check_answer
 from backend.config import CHARTS_DIR, DEFAULT_MODEL
 from backend.models import DatasetRecord, QuestionBundleItem, QuestionEvaluationResult
 
-ProviderName = Literal["gemini", "openai"]
+ProviderName = Literal["gemini", "groq"]
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
 
 class MissingApiKeyError(RuntimeError):
     """Raised when the required provider API key is not configured."""
+
+
+class GroqApiError(RuntimeError):
+    """Structured error raised on non-2xx Groq API responses."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retry_after_s: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_s = retry_after_s
+
+
+class GroqClient:
+    """Thread-safe lightweight REST client for Groq Vision & model discovery."""
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = GROQ_BASE_URL,
+        timeout: float = 45.0,
+    ) -> None:
+        self._http = httpx.Client(
+            base_url=base_url,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            timeout=timeout,
+        )
+
+    def _raise_for_response(self, resp: httpx.Response) -> None:
+        err_msg = resp.text[:500]
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+                err_msg = str(payload["error"].get("message") or err_msg)
+        except Exception:
+            pass
+
+        retry_after_s: float | None = None
+        for hdr in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+            raw_val = resp.headers.get(hdr)
+            parsed = _parse_duration_seconds(raw_val or "")
+            if parsed is not None and parsed > 0:
+                retry_after_s = max(retry_after_s or 0.0, parsed)
+
+        raise GroqApiError(
+            f"Groq HTTP {resp.status_code}: {err_msg}",
+            status_code=resp.status_code,
+            retry_after_s=retry_after_s,
+        )
+
+    def list_models(self) -> list[dict[str, Any]]:
+        resp = self._http.get("/models")
+        if resp.status_code >= 400:
+            self._raise_for_response(resp)
+        data = resp.json()
+        return list(data.get("data", []) if isinstance(data, dict) else [])
+
+    def create_chat_completion(self, **payload: Any) -> dict[str, Any]:
+        resp = self._http.post("/chat/completions", json=payload)
+        if resp.status_code >= 400:
+            self._raise_for_response(resp)
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
 
 
 _EVALUATION_PROMPT_TEMPLATE = """You are being evaluated on visual chart understanding.
@@ -33,17 +105,23 @@ Respond using this exact 2-line format:
 ANSWER: <concise final value, label, or phrase only>
 REASONING: <1 concise sentence explaining what you observed in the chart>"""
 
-_RETRY_IN_RE = re.compile(r"retry\s*(?:in|delay['\":\s]+)\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+_RETRY_DUR_RE = re.compile(
+    r"(?:retry\s*(?:in|delay['\":\s]+)|try\s+again\s+in)\s*"
+    r"(?:(\d+(?:\.\d+)?)m)?\s*(\d+(?:\.\d+)?)\s*(ms|s)\b",
+    re.IGNORECASE,
+)
+_HEADER_DUR_RE = re.compile(r"^(?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)?$", re.IGNORECASE)
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 
 
 def infer_provider(model_name: str, provider_hint: str = "auto") -> ProviderName:
-    """Resolve provider ('gemini' or 'openai') from explicit hint or model prefix."""
+    """Resolve provider ('gemini' or 'groq') from explicit hint or model prefix."""
     hint = (provider_hint or "auto").strip().lower()
-    if hint in ("gemini", "openai"):
+    if hint in ("gemini", "groq"):
         return hint  # type: ignore[return-value]
     lower = (model_name or "").strip().lower()
-    if lower.startswith(("gpt-", "o1", "o3", "o4", "chatgpt")):
-        return "openai"
+    if "groq" in lower or lower.startswith(("qwen/", "meta-llama/llama-4", "meta-models/muse")):
+        return "groq"
     return "gemini"
 
 
@@ -52,7 +130,7 @@ def resolve_api_key(
     provider: ProviderName = "gemini",
 ) -> str:
     """Resolve provider API key from explicit runtime override or environment variable."""
-    env_name = "OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY"
+    env_name = "GROQ_API_KEY" if provider == "groq" else "GEMINI_API_KEY"
     key = (explicit_api_key or "").strip() or os.getenv(env_name, "").strip()
     if not key:
         raise MissingApiKeyError(
@@ -72,16 +150,15 @@ def create_genai_client(api_key: str) -> Any:
         return genai.Client(api_key=api_key)
 
 
-def create_openai_client(api_key: str) -> Any:
-    """Create an OpenAI Python SDK client (thread-safe import, evaluator manages retries)."""
+def create_groq_client(api_key: str) -> GroqClient:
+    """Create a Groq Vision HTTP client (thread-safe, evaluator manages retries)."""
     with _CLIENT_INIT_LOCK:
-        from openai import OpenAI
-        return OpenAI(api_key=api_key, max_retries=0)
+        return GroqClient(api_key=api_key)
 
 
 def create_provider_client(provider: ProviderName, api_key: str) -> Any:
-    if provider == "openai":
-        return create_openai_client(api_key)
+    if provider == "groq":
+        return create_groq_client(api_key)
     return create_genai_client(api_key)
 
 
@@ -111,45 +188,78 @@ def list_available_vision_models(api_key: str) -> list[dict[str, str]]:
     return discovered
 
 
-def list_available_openai_models(api_key: str) -> list[dict[str, str]]:
-    """Query OpenAI SDK for ChatGPT vision-capable models."""
-    client = create_openai_client(api_key)
+def list_available_groq_models(api_key: str) -> list[dict[str, str]]:
+    """Query Groq API for active multimodal vision-capable models."""
+    client = create_groq_client(api_key)
     discovered: list[dict[str, str]] = []
     seen: set[str] = set()
-    for model in client.models.list():
-        mid = getattr(model, "id", "") or ""
-        lower = mid.lower()
-        if not lower.startswith(("gpt-4o", "gpt-4.1", "gpt-5", "chatgpt-4o", "o3", "o4")):
+    for model in client.list_models():
+        mid = str(model.get("id") or "").strip()
+        if not mid or mid in seen or model.get("active") is False:
             continue
+        lower = mid.lower()
+        # Exclude audio STT, TTS, prompt-guard, and confirmed text-only model families
         if any(
             skip in lower
-            for skip in ("audio", "realtime", "transcribe", "tts", "search", "image", "instruct")
+            for skip in ("whisper", "orpheus", "prompt-guard", "allam", "gpt-oss", "safeguard")
         ):
             continue
-        if mid in seen:
+        if not (
+            lower.startswith(("qwen/", "meta-llama/llama-4", "meta-models/muse"))
+            or "vision" in lower
+            or "-vl" in lower
+        ):
             continue
         seen.add(mid)
         discovered.append(
             {
                 "id": mid,
-                "label": f"ChatGPT {mid}",
-                "description": "Live OpenAI model discovered via OpenAI SDK",
-                "provider": "openai",
+                "label": f"{mid} (Groq)",
+                "description": "Live vision model discovered via Groq API",
+                "provider": "groq",
             }
         )
     discovered.sort(key=lambda m: m["id"])
     return discovered
 
 
-def _extract_retry_delay_seconds(error_text: str, fallback_s: float) -> float:
-    """Parse suggested retry wait from 429 error text when available."""
-    match = _RETRY_IN_RE.search(error_text or "")
+def _parse_duration_seconds(raw: str) -> float | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    match = _HEADER_DUR_RE.match(text)
+    if not match:
+        return None
+    mins = float(match.group(1) or 0.0)
+    val = float(match.group(2))
+    unit = (match.group(3) or "s").lower()
+    if unit == "ms":
+        return mins * 60.0 + (val / 1000.0)
+    return mins * 60.0 + val
+
+
+def _extract_retry_delay_seconds(
+    error_text: str,
+    fallback_s: float,
+    header_retry_s: float | None = None,
+) -> float:
+    """Parse suggested retry wait from 429 error text or HTTP retry headers."""
+    parsed_candidates: list[float] = []
+    if header_retry_s is not None and header_retry_s > 0:
+        parsed_candidates.append(header_retry_s)
+    match = _RETRY_DUR_RE.search(error_text or "")
     if match:
         try:
-            parsed = float(match.group(1))
-            return min(75.0, max(1.0, parsed + 2.0))
+            mins = float(match.group(1) or 0.0)
+            val = float(match.group(2))
+            unit = (match.group(3) or "s").lower()
+            sec = mins * 60.0 + (val / 1000.0 if unit == "ms" else val)
+            parsed_candidates.append(sec)
         except ValueError:
             pass
+    if parsed_candidates:
+        best = max(parsed_candidates)
+        return min(75.0, max(1.0, best + 2.0))
     return fallback_s
 
 
@@ -177,7 +287,7 @@ def _invoke_gemini(
     return (getattr(response, "text", None) or "").strip()
 
 
-def _invoke_openai(
+def _invoke_groq(
     client: Any,
     model_name: str,
     img_path: Path,
@@ -192,46 +302,33 @@ def _invoke_openai(
                 {"type": "text", "text": prompt},
                 {
                     "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/png;base64,{b64}",
-                        "detail": "high",
-                    },
+                    "image_url": {"url": f"data:image/png;base64,{b64}"},
                 },
             ],
         }
     ]
-    lower = model_name.lower()
-    is_reasoning_style = lower.startswith(("o1", "o3", "o4", "gpt-5"))
-    kwargs: dict[str, Any] = {
+    payload: dict[str, Any] = {
         "model": model_name,
         "messages": messages,
+        "temperature": temperature,
+        "max_completion_tokens": 512,
     }
-    if is_reasoning_style:
-        kwargs["max_completion_tokens"] = 1024
-    else:
-        kwargs["max_tokens"] = 1024
-        kwargs["temperature"] = temperature
+    if "qwen" in model_name.lower():
+        # Keep Qwen3.8 in concise instruct mode to conserve free-tier 8K TPM budget
+        payload["reasoning_effort"] = "none"
 
-    try:
-        response = client.chat.completions.create(**kwargs)
-    except Exception as exc:
-        # Some OpenAI reasoning models reject explicit temperature; retry once without it
-        if "temperature" in str(exc).lower() and "temperature" in kwargs:
-            kwargs.pop("temperature", None)
-            response = client.chat.completions.create(**kwargs)
-        else:
-            raise
-
-    choices = getattr(response, "choices", None) or []
+    response = client.create_chat_completion(**payload)
+    choices = response.get("choices") or []
     if not choices:
         return ""
-    msg = getattr(choices[0], "message", None)
-    content = getattr(msg, "content", None)
+    msg = choices[0].get("message") or {}
+    content = msg.get("content")
     if isinstance(content, str):
-        return content.strip()
+        cleaned = _THINK_TAG_RE.sub("", content).strip()
+        return cleaned
     if isinstance(content, list):
         parts = [str(p.get("text", "")) for p in content if isinstance(p, dict)]
-        return "\n".join(parts).strip()
+        return _THINK_TAG_RE.sub("", "\n".join(parts)).strip()
     return ""
 
 
@@ -242,11 +339,11 @@ def evaluate_single_question(
     dataset: DatasetRecord,
     charts_dir: Path = CHARTS_DIR,
     temperature: float = 0.0,
-    max_retries: int = 3,
+    max_retries: int = 4,
     retry_delay_s: float = 10.0,
     provider: ProviderName | None = None,
 ) -> QuestionEvaluationResult:
-    """Send chart image + question to Gemini or OpenAI ChatGPT and score against ground truth."""
+    """Send chart image + question to Gemini or Groq Vision and score against ground truth."""
     q = bundle_item.question
     gt = bundle_item.ground_truth
     img_path = charts_dir / (dataset.image_filename or f"{dataset.chart_id}.png")
@@ -278,30 +375,38 @@ def evaluate_single_question(
         for attempt in range(max_retries + 1):
             try:
                 t0 = time.perf_counter()
-                if active_provider == "openai":
-                    raw_text = _invoke_openai(client, model_name, img_path, prompt, temperature)
+                if active_provider == "groq":
+                    raw_text = _invoke_groq(client, model_name, img_path, prompt, temperature)
                 else:
                     raw_text = _invoke_gemini(client, model_name, img_path, prompt, temperature)
                 break
             except Exception as exc:
                 msg = str(exc).upper()
-                has_retry_hint = "RETRY IN" in msg or "REQUESTSPERMINUTE" in msg or "PER MINUTE" in msg
-                is_billing_exhausted = not has_retry_hint and any(
-                    term in msg
-                    for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
-                )
-                is_transient = (
-                    not is_billing_exhausted
-                    and (
-                        "429" in msg
-                        or "RESOURCE_EXHAUSTED" in msg
-                        or "RATE_LIMIT" in msg
-                        or "503" in msg
+                has_retry_hint = any(
+                    tok in msg
+                    for tok in (
+                        "RETRY IN",
+                        "TRY AGAIN IN",
+                        "REQUESTSPERMINUTE",
+                        "TOKENS PER MINUTE",
+                        "PER MINUTE",
                     )
+                )
+                is_billing_exhausted = (not has_retry_hint) and any(
+                    term in msg for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
+                )
+                is_auth_error = any(
+                    term in msg
+                    for term in ("INVALID_API_KEY", "INVALID API KEY", "GROQ HTTP 401")
+                )
+                is_transient = (not is_billing_exhausted and not is_auth_error) and any(
+                    tok in msg
+                    for tok in ("429", "RESOURCE_EXHAUSTED", "RATE_LIMIT", "RATE LIMIT", "503", "502")
                 )
                 if is_transient and attempt < max_retries:
                     fallback = retry_delay_s * (attempt + 1)
-                    wait_s = _extract_retry_delay_seconds(str(exc), fallback)
+                    hdr_wait = getattr(exc, "retry_after_s", None)
+                    wait_s = _extract_retry_delay_seconds(str(exc), fallback, header_retry_s=hdr_wait)
                     time.sleep(wait_s)
                     continue
                 raise

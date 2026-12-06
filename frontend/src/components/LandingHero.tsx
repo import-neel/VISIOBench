@@ -233,7 +233,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
               <div className="flex flex-col gap-3 pt-0.5">
                 <p className="text-xs leading-relaxed text-[#A0A0A0]">
                   Reproducible synthetic chart generation, independent ground-truth verification,
-                  multimodal Gemini evaluation, and automated failure-mode diagnostics.
+                  multimodal Gemini &amp; Groq evaluation, and automated failure-mode diagnostics.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3">

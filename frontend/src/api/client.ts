@@ -87,15 +87,15 @@ export const api = {
 
   getHealth: () => requestJson<HealthResponse>("/api/health"),
   listModels: (
-    provider: "gemini" | "openai" = "gemini",
-    keys?: { geminiKey?: string; openaiKey?: string }
+    provider: "gemini" | "groq" = "gemini",
+    keys?: { geminiKey?: string; groqKey?: string }
   ) => {
     const headers: Record<string, string> = {};
     if (keys?.geminiKey?.trim()) {
       headers["X-Gemini-Api-Key"] = keys.geminiKey.trim();
     }
-    if (keys?.openaiKey?.trim()) {
-      headers["X-Openai-Api-Key"] = keys.openaiKey.trim();
+    if (keys?.groqKey?.trim()) {
+      headers["X-Groq-Api-Key"] = keys.groqKey.trim();
     }
     return requestJson<{
       source: string;
@@ -135,20 +135,20 @@ export const api = {
   startEvaluation: (
     payload: {
       batch_id: string | null;
-      provider?: "auto" | "gemini" | "openai";
+      provider?: "auto" | "gemini" | "groq";
       model_name: string;
       max_questions: number | null;
       temperature: number;
       request_delay_ms: number;
     },
-    keys?: { geminiKey?: string; openaiKey?: string } | string
+    keys?: { geminiKey?: string; groqKey?: string } | string
   ) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (typeof keys === "string") {
       if (keys.trim()) headers["X-Gemini-Api-Key"] = keys.trim();
     } else if (keys) {
       if (keys.geminiKey?.trim()) headers["X-Gemini-Api-Key"] = keys.geminiKey.trim();
-      if (keys.openaiKey?.trim()) headers["X-Openai-Api-Key"] = keys.openaiKey.trim();
+      if (keys.groqKey?.trim()) headers["X-Groq-Api-Key"] = keys.groqKey.trim();
     }
     return requestJson<{
       run_id: string;

@@ -222,11 +222,11 @@ export interface HealthResponse {
   status: string;
   api_key_configured: boolean;
   gemini_api_key_configured?: boolean;
-  openai_api_key_configured?: boolean;
+  groq_api_key_configured?: boolean;
   default_model: string;
-  default_openai_model?: string;
+  default_groq_model?: string;
   suggested_models: ModelOption[];
-  suggested_openai_models?: ModelOption[];
+  suggested_groq_models?: ModelOption[];
   supported_chart_types: ChartType[];
   supported_complexities: ComplexityLevel[];
   totals: {

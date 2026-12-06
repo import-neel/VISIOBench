@@ -25,7 +25,7 @@ export const MethodologyPage: React.FC = () => {
     {
       num: "05",
       title: "Multimodal Evaluation Protocol",
-      body: "During evaluation via the official Google Gen AI SDK, only the rendered chart PNG image and question text are passed to the vision model. The underlying dataset is strictly withheld. Each call measures wall-clock latency and preserves the complete raw response alongside the extracted final answer.",
+      body: "During evaluation via Google Gemini (Gen AI SDK) and Groq Vision models, only the rendered chart PNG image and question text are passed to each vision model. The underlying dataset is strictly withheld. Each call measures wall-clock latency and preserves the complete raw response alongside the extracted final answer.",
     },
     {
       num: "06",

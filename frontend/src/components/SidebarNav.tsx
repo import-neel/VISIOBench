@@ -30,7 +30,7 @@ interface SidebarNavProps {
   onSelectPage: (page: PageId) => void;
   onBackToCover: () => void;
   apiKeyConfigured: boolean;
-  openaiKeyConfigured?: boolean;
+  groqKeyConfigured?: boolean;
   defaultModel: string;
   currentUser: AuthUser | null;
   isGuest: boolean;
@@ -57,7 +57,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectPage,
   onBackToCover,
   apiKeyConfigured,
-  openaiKeyConfigured = false,
+  groqKeyConfigured = false,
   defaultModel,
   currentUser,
   isGuest,
@@ -146,10 +146,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               GEMINI
               <span
                 className={`ml-1 h-1.5 w-1.5 rounded-full ${
-                  openaiKeyConfigured ? "bg-[#A3E635]" : "bg-[#656565]"
+                  groqKeyConfigured ? "bg-[#A3E635]" : "bg-[#656565]"
                 }`}
               />
-              OPENAI
+              GROQ
             </span>
           </div>
           <div className="text-[11px] text-[#A0A0A0] truncate font-mono-tech">

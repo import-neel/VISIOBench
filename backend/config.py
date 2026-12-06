@@ -30,7 +30,7 @@ QUESTION_CATEGORIES = (
 )
 
 DEFAULT_MODEL = os.getenv("VISIOBENCH_DEFAULT_MODEL", "gemini-3.5-flash-lite")
-DEFAULT_OPENAI_MODEL = os.getenv("VISIOBENCH_DEFAULT_OPENAI_MODEL", "gpt-4o-mini")
+DEFAULT_GROQ_MODEL = os.getenv("VISIOBENCH_DEFAULT_GROQ_MODEL", "qwen/qwen3.8-27b")
 
 SUGGESTED_MODELS = [
     {
@@ -59,29 +59,11 @@ SUGGESTED_MODELS = [
     },
 ]
 
-SUGGESTED_OPENAI_MODELS = [
+SUGGESTED_GROQ_MODELS = [
     {
-        "id": "gpt-4o-mini",
-        "label": "ChatGPT GPT-4o mini",
-        "description": "Fast, cost-effective OpenAI Vision baseline",
-        "provider": "openai",
-    },
-    {
-        "id": "gpt-4o",
-        "label": "ChatGPT GPT-4o",
-        "description": "High-accuracy multimodal ChatGPT model",
-        "provider": "openai",
-    },
-    {
-        "id": "gpt-4.1-mini",
-        "label": "ChatGPT GPT-4.1 mini",
-        "description": "Compact OpenAI model for crisp chart extraction",
-        "provider": "openai",
-    },
-    {
-        "id": "gpt-4.1",
-        "label": "ChatGPT GPT-4.1",
-        "description": "Flagship OpenAI precision reasoning model",
-        "provider": "openai",
+        "id": "qwen/qwen3.8-27b",
+        "label": "Qwen 3.8 27B Vision (Groq)",
+        "description": "Multimodal vision-reasoning model on Groq LPU (131K context)",
+        "provider": "groq",
     },
 ]

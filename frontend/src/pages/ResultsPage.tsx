@@ -156,7 +156,8 @@ export const ResultsPage: React.FC<ResultsPageProps> = ({ runs, initialRunId }) 
                         >
                           <td className="py-2.5 pr-3 font-mono-tech text-[#E5E5E5]">{r.run_id}</td>
                           <td className="py-2.5 pr-3 font-mono-tech uppercase text-[10px] text-[#A0A0A0]">
-                            {r.provider || (r.model_name.startsWith("gpt") ? "openai" : "gemini")}
+                            {r.provider ||
+                              (/qwen|groq|llama-4|muse/i.test(r.model_name) ? "groq" : "gemini")}
                           </td>
                           <td className="py-2.5 pr-3 text-[#F5F5F5] font-medium">{r.model_name}</td>
                           <td className="py-2.5 pr-3 font-mono-tech text-[#656565]">{r.batch_id}</td>

@@ -10,7 +10,7 @@ interface ModelEvaluationPageProps {
   onRunCompleted: (run: BenchmarkRun) => void;
 }
 
-type EvalMode = "gemini" | "openai" | "both";
+type EvalMode = "gemini" | "groq" | "both";
 
 export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   health,
@@ -30,15 +30,15 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   const [customGeminiModel, setCustomGeminiModel] = useState<string>("");
   const [refreshingGemini, setRefreshingGemini] = useState(false);
 
-  // OpenAI state
-  const [openaiModel, setOpenaiModel] = useState<string>(
-    health?.default_openai_model ?? "gpt-4o-mini"
+  // Groq state
+  const [groqModel, setGroqModel] = useState<string>(
+    health?.default_groq_model ?? "qwen/qwen3.8-27b"
   );
-  const [openaiOptions, setOpenaiOptions] = useState<ModelOption[]>(
-    health?.suggested_openai_models ?? []
+  const [groqOptions, setGroqOptions] = useState<ModelOption[]>(
+    health?.suggested_groq_models ?? []
   );
-  const [customOpenaiModel, setCustomOpenaiModel] = useState<string>("");
-  const [refreshingOpenai, setRefreshingOpenai] = useState(false);
+  const [customGroqModel, setCustomGroqModel] = useState<string>("");
+  const [refreshingGroq, setRefreshingGroq] = useState(false);
 
   // Shared config
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
@@ -53,15 +53,15 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
       return "";
     }
   });
-  const [sessionOpenaiKey, setSessionOpenaiKey] = useState<string>(() => {
+  const [sessionGroqKey, setSessionGroqKey] = useState<string>(() => {
     try {
-      return window.sessionStorage.getItem("visiobench_session_openai_key") || "";
+      return window.sessionStorage.getItem("visiobench_session_groq_key") || "";
     } catch {
       return "";
     }
   });
   const [showGeminiOverride, setShowGeminiOverride] = useState(false);
-  const [showOpenaiOverride, setShowOpenaiOverride] = useState(false);
+  const [showGroqOverride, setShowGroqOverride] = useState(false);
 
   // Active runs (1 run for single provider, up to 2 for Compare Both)
   const [activeRuns, setActiveRuns] = useState<BenchmarkRun[]>([]);
@@ -78,17 +78,17 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
     if (health?.suggested_models?.length && geminiOptions.length === 0) {
       setGeminiOptions(health.suggested_models);
     }
-    if (health?.suggested_openai_models?.length && openaiOptions.length === 0) {
-      setOpenaiOptions(health.suggested_openai_models);
+    if (health?.suggested_groq_models?.length && groqOptions.length === 0) {
+      setGroqOptions(health.suggested_groq_models);
     }
     if (health?.default_model) {
       setGeminiModel((prev) => prev || health.default_model);
     }
-    const defaultOpenai = health?.default_openai_model;
-    if (defaultOpenai) {
-      setOpenaiModel((prev) => prev || defaultOpenai);
+    const defaultGroq = health?.default_groq_model;
+    if (defaultGroq) {
+      setGroqModel((prev) => prev || defaultGroq);
     }
-  }, [health, geminiOptions.length, openaiOptions.length]);
+  }, [health, geminiOptions.length, groqOptions.length]);
 
   const anyRunning = activeRuns.some((r) => r.status === "running");
 
@@ -133,19 +133,19 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
     }
   };
 
-  const handleRefreshModels = async (provider: "gemini" | "openai") => {
-    const setBusy = provider === "openai" ? setRefreshingOpenai : setRefreshingGemini;
+  const handleRefreshModels = async (provider: "gemini" | "groq") => {
+    const setBusy = provider === "groq" ? setRefreshingGroq : setRefreshingGemini;
     setBusy(true);
     try {
       const resp = await api.listModels(provider, {
         geminiKey: sessionGeminiKey,
-        openaiKey: sessionOpenaiKey,
+        groqKey: sessionGroqKey,
       });
       if (resp.models.length > 0) {
-        if (provider === "openai") {
-          setOpenaiOptions(resp.models);
-          if (!resp.models.some((m) => m.id === openaiModel)) {
-            setOpenaiModel(resp.models[0].id);
+        if (provider === "groq") {
+          setGroqOptions(resp.models);
+          if (!resp.models.some((m) => m.id === groqModel)) {
+            setGroqModel(resp.models[0].id);
           }
         } else {
           setGeminiOptions(resp.models);
@@ -162,17 +162,17 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   };
 
   const geminiServerReady = health?.gemini_api_key_configured ?? health?.api_key_configured ?? false;
-  const openaiServerReady = health?.openai_api_key_configured ?? false;
+  const groqServerReady = health?.groq_api_key_configured ?? false;
   const geminiReady = geminiServerReady || sessionGeminiKey.trim().length > 0;
-  const openaiReady = openaiServerReady || sessionOpenaiKey.trim().length > 0;
+  const groqReady = groqServerReady || sessionGroqKey.trim().length > 0;
 
   const effectiveGemini = customGeminiModel.trim() || geminiModel;
-  const effectiveOpenai = customOpenaiModel.trim() || openaiModel;
+  const effectiveGroq = customGroqModel.trim() || groqModel;
 
   const needsGemini = evalMode === "gemini" || evalMode === "both";
-  const needsOpenai = evalMode === "openai" || evalMode === "both";
+  const needsGroq = evalMode === "groq" || evalMode === "both";
   const requiredKeysReady =
-    (!needsGemini || geminiReady) && (!needsOpenai || openaiReady);
+    (!needsGemini || geminiReady) && (!needsGroq || groqReady);
 
   const handleStartEvaluation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,22 +198,22 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               temperature,
               request_delay_ms: delayMs,
             },
-            { geminiKey: sessionGeminiKey, openaiKey: sessionOpenaiKey }
+            { geminiKey: sessionGeminiKey, groqKey: sessionGroqKey }
           )
         );
       }
-      if (needsOpenai) {
+      if (needsGroq) {
         requests.push(
           api.startEvaluation(
             {
               batch_id: selectedBatchId || null,
-              provider: "openai",
-              model_name: effectiveOpenai,
+              provider: "groq",
+              model_name: effectiveGroq,
               max_questions: maxQuestions > 0 ? maxQuestions : null,
               temperature,
               request_delay_ms: delayMs,
             },
-            { geminiKey: sessionGeminiKey, openaiKey: sessionOpenaiKey }
+            { geminiKey: sessionGeminiKey, groqKey: sessionGroqKey }
           )
         );
       }
@@ -239,7 +239,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           Model Evaluation
         </h1>
         <p className="text-sm text-[#A0A0A0] max-w-2xl">
-          Benchmark Google Gemini and OpenAI ChatGPT on identical chart images. Only the rendered
+          Benchmark Google Gemini and Groq Vision on identical chart images. Only the rendered
           chart PNG and question are sent to each model — never the underlying structured dataset.
         </p>
       </div>
@@ -248,7 +248,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
       <div className="inline-flex flex-wrap rounded-lg border border-[#242424] bg-[#0B0B0B] p-1 gap-1">
         {[
           { id: "gemini" as EvalMode, label: "Google Gemini" },
-          { id: "openai" as EvalMode, label: "OpenAI ChatGPT" },
+          { id: "groq" as EvalMode, label: "Groq Vision" },
           { id: "both" as EvalMode, label: "Compare Both (Head-to-Head)" },
         ].map((tab) => (
           <button
@@ -319,59 +319,59 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           </div>
         )}
 
-        {needsOpenai && (
+        {needsGroq && (
           <div
             className={`rounded-xl border p-5 space-y-3 ${
-              openaiReady ? "border-[#A3E635]/30 bg-[#111111]" : "border-amber-500/30 bg-[#111111]"
+              groqReady ? "border-[#A3E635]/30 bg-[#111111]" : "border-amber-500/30 bg-[#111111]"
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {openaiReady ? (
+                {groqReady ? (
                   <CheckCircle2 className="w-4 h-4 text-[#A3E635]" />
                 ) : (
                   <AlertCircle className="w-4 h-4 text-amber-400" />
                 )}
                 <span className="text-xs font-semibold text-[#F5F5F5]">
-                  {openaiServerReady
-                    ? "Server OPENAI_API_KEY active (.env)"
-                    : sessionOpenaiKey.trim()
-                    ? "Session OpenAI API key saved for this tab"
-                    : "OPENAI_API_KEY needed for ChatGPT"}
+                  {groqServerReady
+                    ? "Server GROQ_API_KEY active (.env)"
+                    : sessionGroqKey.trim()
+                    ? "Session Groq API key saved for this tab"
+                    : "GROQ_API_KEY needed for Groq Vision"}
                 </span>
               </div>
-              {openaiServerReady && (
+              {groqServerReady && (
                 <button
                   type="button"
-                  onClick={() => setShowOpenaiOverride((p) => !p)}
+                  onClick={() => setShowGroqOverride((p) => !p)}
                   className="font-mono-tech text-[10px] uppercase text-[#A0A0A0] hover:text-[#F5F5F5] underline cursor-pointer"
                 >
-                  {showOpenaiOverride ? "Hide Override" : "Override Key"}
+                  {showGroqOverride ? "Hide Override" : "Override Key"}
                 </button>
               )}
             </div>
 
-            {!openaiServerReady && (
+            {!groqServerReady && (
               <p className="text-[11px] leading-relaxed text-[#A0A0A0]">
                 <KeyRound className="inline w-3.5 h-3.5 text-[#A3E635] mr-1.5 align-text-bottom" />
-                Paste your <code className="text-[#E5E5E5]">sk-...</code> key below (stored in
+                Paste your <code className="text-[#E5E5E5]">gsk_...</code> key below (stored in
                 browser sessionStorage only) or set{" "}
-                <code className="text-[#E5E5E5]">OPENAI_API_KEY</code> in{" "}
+                <code className="text-[#E5E5E5]">GROQ_API_KEY</code> in{" "}
                 <code className="text-[#E5E5E5]">.env</code>.
               </p>
             )}
 
-            {(!openaiServerReady || showOpenaiOverride) && (
+            {(!groqServerReady || showGroqOverride) && (
               <div className="space-y-1.5">
                 <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-                  OpenAI API Key (Session Only)
+                  Groq API Key (Session Only)
                 </label>
                 <input
                   type="password"
-                  placeholder="sk-..."
-                  value={sessionOpenaiKey}
+                  placeholder="gsk_..."
+                  value={sessionGroqKey}
                   onChange={(e) =>
-                    updateKey("visiobench_session_openai_key", setSessionOpenaiKey, e.target.value)
+                    updateKey("visiobench_session_groq_key", setSessionGroqKey, e.target.value)
                   }
                   className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
                 />
@@ -453,29 +453,29 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
             </>
           )}
 
-          {needsOpenai && (
+          {needsGroq && (
             <>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0] whitespace-nowrap">
-                    ChatGPT Model
+                    Groq Model
                   </label>
                   <button
                     type="button"
-                    onClick={() => handleRefreshModels("openai")}
-                    disabled={refreshingOpenai}
+                    onClick={() => handleRefreshModels("groq")}
+                    disabled={refreshingGroq}
                     className="inline-flex items-center gap-1 font-mono-tech text-[10px] text-[#A3E635] hover:underline disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
-                    <RefreshCw className={`w-2.5 h-2.5 ${refreshingOpenai ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`w-2.5 h-2.5 ${refreshingGroq ? "animate-spin" : ""}`} />
                     Discover Live
                   </button>
                 </div>
                 <select
-                  value={openaiModel}
-                  onChange={(e) => setOpenaiModel(e.target.value)}
+                  value={groqModel}
+                  onChange={(e) => setGroqModel(e.target.value)}
                   className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
                 >
-                  {openaiOptions.map((m) => (
+                  {groqOptions.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label} ({m.id})
                     </option>
@@ -485,13 +485,13 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
 
               <div className="space-y-1.5">
                 <label className="block font-mono-tech text-[10px] uppercase tracking-[0.15em] text-[#A0A0A0]">
-                  Custom OpenAI ID (Optional)
+                  Custom Groq ID (Optional)
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. gpt-4o"
-                  value={customOpenaiModel}
-                  onChange={(e) => setCustomOpenaiModel(e.target.value)}
+                  placeholder="e.g. qwen/qwen3.8-27b"
+                  value={customGroqModel}
+                  onChange={(e) => setCustomGroqModel(e.target.value)}
                   className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 font-mono-tech text-xs text-[#F5F5F5] focus:border-[#A3E635] focus:outline-none"
                 />
               </div>
@@ -557,9 +557,9 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               {anyRunning
                 ? "Evaluation Running..."
                 : evalMode === "both"
-                ? `Compare ${effectiveGemini} vs ${effectiveOpenai}`
-                : evalMode === "openai"
-                ? `Run ChatGPT Benchmark (${effectiveOpenai})`
+                ? `Compare ${effectiveGemini} vs ${effectiveGroq}`
+                : evalMode === "groq"
+                ? `Run Groq Benchmark (${effectiveGroq})`
                 : `Run Gemini Benchmark (${effectiveGemini})`}
             </button>
           </div>

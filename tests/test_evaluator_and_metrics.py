@@ -7,6 +7,7 @@ import pytest
 
 from backend.metrics import compute_metrics
 from backend.model_evaluator import (
+    GroqApiError,
     MissingApiKeyError,
     _extract_retry_delay_seconds,
     evaluate_batch,
@@ -40,19 +41,18 @@ class _FakeClient:
 
 def test_missing_api_key_handling(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     with pytest.raises(MissingApiKeyError):
         resolve_api_key(None, provider="gemini")
     with pytest.raises(MissingApiKeyError):
-        resolve_api_key(None, provider="openai")
+        resolve_api_key(None, provider="groq")
     assert resolve_api_key("test_key_123", provider="gemini") == "test_key_123"
-    assert resolve_api_key("sk-test-123", provider="openai") == "sk-test-123"
-    assert infer_provider("gpt-4o-mini") == "openai"
-    assert infer_provider("o4-mini") == "openai"
+    assert resolve_api_key("gsk_test_123", provider="groq") == "gsk_test_123"
+    assert infer_provider("qwen/qwen3.8-27b") == "groq"
     assert infer_provider("gemini-3.5-flash-lite") == "gemini"
 
 
-def test_openai_vision_evaluator_mocked(tmp_path):
+def test_groq_vision_evaluator_mocked(tmp_path):
     batch = generate_benchmark_batch(
         num_charts=1,
         chart_types=["bar"],
@@ -68,31 +68,34 @@ def test_openai_vision_evaluator_mocked(tmp_path):
     q0 = batch.questions[0]
     gt0_ans = q0.ground_truth.canonical_display
 
-    class _FakeCompletions:
+    class _FakeGroqClient:
         @staticmethod
-        def create(**kwargs):
-            return SimpleNamespace(
-                choices=[
-                    SimpleNamespace(
-                        message=SimpleNamespace(
-                            content=f"ANSWER: {gt0_ans}\nREASONING: Verified bar value."
-                        )
-                    )
+        def create_chat_completion(**kwargs):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                "<think>Checking highest bar.</think>\n"
+                                f"ANSWER: {gt0_ans}\nREASONING: Verified bar value."
+                            )
+                        }
+                    }
                 ]
-            )
+            }
 
-    fake_openai = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
     res = evaluate_single_question(
-        client=fake_openai,
-        model_name="gpt-4o-mini",
+        client=_FakeGroqClient(),
+        model_name="qwen/qwen3.8-27b",
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
-        provider="openai",
+        provider="groq",
     )
     assert res.status == "correct"
     assert res.is_correct is True
     assert res.parsed_model_answer == gt0_ans
+    assert "<think>" not in res.raw_model_response
 
 
 def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
@@ -196,28 +199,61 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     assert rpm_res.status == "correct"
     assert rpm_client.models.calls == 2
 
-    # Billing / no-credits 429 must fail fast without retrying
-    class _NoCreditCompletions:
+    # Groq TPM 429 rate-limit retries cleanly with retry_after_s header
+    class _GroqRateLimitClient:
         def __init__(self):
             self.calls = 0
 
-        def create(self, **kwargs):
+        def create_chat_completion(self, **kwargs):
             self.calls += 1
-            raise RuntimeError("Error code: 429 - You have no credits remaining.")
+            if self.calls == 1:
+                raise GroqApiError(
+                    "Groq HTTP 429: Rate limit reached for model `qwen/qwen3.8-27b` on tokens per minute. Please try again in 10ms.",
+                    status_code=429,
+                    retry_after_s=0.01,
+                )
+            return {
+                "choices": [
+                    {"message": {"content": f"ANSWER: {gt0_ans}\nREASONING: Recovered on retry."}}
+                ]
+            }
 
-    no_credit_client = SimpleNamespace(chat=SimpleNamespace(completions=_NoCreditCompletions()))
-    fast_fail = evaluate_single_question(
-        client=no_credit_client,
-        model_name="gpt-4o-mini",
+    groq_rl_client = _GroqRateLimitClient()
+    groq_rl_res = evaluate_single_question(
+        client=groq_rl_client,
+        model_name="qwen/qwen3.8-27b",
         bundle_item=q0,
         dataset=ds,
         charts_dir=tmp_path / "charts",
-        provider="openai",
+        provider="groq",
+        max_retries=2,
+        retry_delay_s=0.01,
+    )
+    assert groq_rl_res.status == "correct"
+    assert groq_rl_client.calls == 2
+
+    # Invalid API key / 401 auth errors must fail fast without retrying
+    class _BadKeyGroqClient:
+        def __init__(self):
+            self.calls = 0
+
+        def create_chat_completion(self, **kwargs):
+            self.calls += 1
+            raise GroqApiError("Groq HTTP 401: Invalid API Key", status_code=401)
+
+    bad_key_client = _BadKeyGroqClient()
+    fast_fail = evaluate_single_question(
+        client=bad_key_client,
+        model_name="qwen/qwen3.8-27b",
+        bundle_item=q0,
+        dataset=ds,
+        charts_dir=tmp_path / "charts",
+        provider="groq",
         max_retries=3,
         retry_delay_s=5.0,
     )
     assert fast_fail.status == "api_error"
-    assert no_credit_client.chat.completions.calls == 1
+    assert bad_key_client.calls == 1
 
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):

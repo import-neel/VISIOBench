@@ -22,7 +22,7 @@ VISIOBENCH implements a seven-stage reproducible evaluation loop:
 2. **Chart Image Renderer** (`backend/chart_generator.py`) — Renders crisp 160 DPI Matplotlib PNG charts paired with unique chart IDs and structured data bindings.
 3. **Question Synthesizer** (`backend/question_generator.py`) — Automatically creates unambiguous, answerable questions across **Maximum/Minimum**, **Value Extraction**, **Comparison**, **Aggregation**, and **Trend Interpretation**.
 4. **Independent Ground-Truth Calculator** (`backend/ground_truth.py`) — Computes canonical answers and step-by-step computation traces directly from the structured Pandas/NumPy data—never via an AI model.
-5. **Multimodal AI Evaluator** (`backend/model_evaluator.py`) — Sends only the chart PNG image and question text to Google Gemini via the official `google-genai` SDK, recording wall-clock latency and full raw responses.
+5. **Multimodal AI Evaluator** (`backend/model_evaluator.py`) — Sends only the chart PNG image and question text to Google Gemini (`google-genai`) and Groq Vision (`httpx` REST client), recording wall-clock latency and full raw responses.
 6. **Metrics & Error Separation** (`backend/metrics.py`) — Computes overall accuracy, per-category accuracy, per-chart-type accuracy, and min/avg/max latency while strictly excluding API/transport errors from reasoning accuracy.
 7. **Failure Diagnostics & Editorial Workbench** (`frontend/`) — Dark monochromatic editorial UI modeled after a minimalist research studio, complete with exportable CSV, JSON, Markdown reports, and ZIP dataset bundles.
 
@@ -59,7 +59,7 @@ VISIOBENCH/
 ## Technology Stack
 
 - **Backend & Core Logic:** Python 3.12, FastAPI, Uvicorn, Pydantic v2, NumPy, Pandas, Matplotlib, Pillow
-- **AI Integration:** Official Google Gen AI SDK (`google-genai`)
+- **AI Integration:** Official Google Gen AI SDK (`google-genai`) + Groq Vision REST API (`httpx`)
 - **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons
 - **Testing & Deployment:** Pytest, Docker, Render Blueprint (`render.yaml`)
 
@@ -93,12 +93,13 @@ npm run build
 cd ..
 ```
 
-### 3. Configure your API key
-Copy `.env.example` to `.env` and add your Gemini API key:
+### 3. Configure your API keys
+Copy `.env.example` to `.env` and add your Gemini and/or Groq API key:
 ```bash
 cp .env.example .env
 # Edit .env and set:
-# GEMINI_API_KEY=your_actual_key_here
+# GEMINI_API_KEY=your_gemini_key_here
+# GROQ_API_KEY=your_groq_key_here
 ```
 > Alternatively, you can leave `.env` empty and enter a temporary session-only key directly in the **Model Evaluation** page inside the web UI (held in memory per request, never saved to disk).
 
@@ -116,7 +117,7 @@ Open **`http://localhost:8000`** in your browser.
 
 1. **Generate Datasets:** Open **Dataset Generation**, select chart types (`bar`, `line`, `grouped_bar`, `pie`, `scatter`), number of charts, complexity (`low`, `medium`, `high`), and a random seed, then click **Generate**. Charts PNGs are saved under `data/generated_charts/`, datasets under `data/datasets/`, and verifiable questions under `data/questions/`.
 2. **Inspect Ground Truth:** Open **Dataset Explorer** to inspect each PNG alongside its structured table and deterministic Python computation traces.
-3. **Run AI Evaluation:** Open **Model Evaluation**, select a dataset batch and Gemini model (`gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, or discover/enter custom ID), and click **Run Benchmark**.
+3. **Run AI Evaluation:** Open **Model Evaluation**, select **Google Gemini**, **Groq Vision** (`qwen/qwen3.8-27b`), or **Compare Both (Head-to-Head)**, pick a dataset batch and model, and click **Run Benchmark**.
 4. **Interpret Results & Failures:**
    - **Accuracy** = `Correct / (Correct + Incorrect)`. API errors and empty responses are reported separately and never counted as incorrect reasoning answers.
    - **Failure Analysis** displays every mismatched chart image, expected ground truth, parsed answer, full raw response, and mismatch diagnosis.

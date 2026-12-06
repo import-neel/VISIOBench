@@ -27,13 +27,13 @@ from backend.config import (
     CHARTS_DIR,
     DATA_DIR,
     DATASETS_DIR,
+    DEFAULT_GROQ_MODEL,
     DEFAULT_MODEL,
-    DEFAULT_OPENAI_MODEL,
     FRONTEND_DIST_DIR,
     QUESTIONS_DIR,
     RESULTS_DIR,
+    SUGGESTED_GROQ_MODELS,
     SUGGESTED_MODELS,
-    SUGGESTED_OPENAI_MODELS,
     SUPPORTED_CHART_TYPES,
     SUPPORTED_COMPLEXITIES,
 )
@@ -42,10 +42,10 @@ from backend.model_evaluator import (
     MissingApiKeyError,
     ProviderName,
     create_genai_client,
-    create_openai_client,
+    create_groq_client,
     evaluate_single_question,
     infer_provider,
-    list_available_openai_models,
+    list_available_groq_models,
     list_available_vision_models,
     resolve_api_key,
 )
@@ -93,8 +93,8 @@ def _is_env_api_key_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
 
 
-def _is_openai_env_key_configured() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+def _is_groq_env_key_configured() -> bool:
+    return bool(os.getenv("GROQ_API_KEY", "").strip())
 
 
 def _resolve_workspace(
@@ -149,7 +149,7 @@ def _execute_evaluation_run(
     api_key: str,
     client_override: Any = None,
 ) -> None:
-    """Background worker that evaluates selected questions against Gemini or OpenAI ChatGPT."""
+    """Background worker that evaluates selected questions against Gemini or Groq Vision."""
     batch = (
         load_batch(config.batch_id, datasets_dir=ws.datasets_dir, questions_dir=ws.questions_dir)
         if config.batch_id
@@ -175,8 +175,8 @@ def _execute_evaluation_run(
     datasets_by_id = {d.chart_id: d for d in batch.datasets}
     if client_override is not None:
         client = client_override
-    elif provider == "openai":
-        client = create_openai_client(api_key)
+    elif provider == "groq":
+        client = create_groq_client(api_key)
     else:
         client = create_genai_client(api_key)
     results: list[QuestionEvaluationResult] = []
@@ -200,7 +200,13 @@ def _execute_evaluation_run(
             err_upper = (res.error_message or "").upper()
             if res.status == "api_error" and any(
                 k in err_upper
-                for k in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA", "INVALID_API_KEY", "INCORRECT API KEY")
+                for k in (
+                    "NO CREDITS REMAINING",
+                    "INSUFFICIENT_QUOTA",
+                    "INVALID_API_KEY",
+                    "INVALID API KEY",
+                    "GROQ HTTP 401",
+                )
             ):
                 fatal_reason = res.error_message
                 for rem_item in questions[idx:]:
@@ -331,11 +337,11 @@ def get_health(authorization: str | None = Header(default=None)) -> dict[str, An
         "workspace_id": ws.workspace_id,
         "api_key_configured": _is_env_api_key_configured(),
         "gemini_api_key_configured": _is_env_api_key_configured(),
-        "openai_api_key_configured": _is_openai_env_key_configured(),
+        "groq_api_key_configured": _is_groq_env_key_configured(),
         "default_model": DEFAULT_MODEL,
-        "default_openai_model": DEFAULT_OPENAI_MODEL,
+        "default_groq_model": DEFAULT_GROQ_MODEL,
         "suggested_models": SUGGESTED_MODELS,
-        "suggested_openai_models": SUGGESTED_OPENAI_MODELS,
+        "suggested_groq_models": SUGGESTED_GROQ_MODELS,
         "supported_chart_types": list(SUPPORTED_CHART_TYPES),
         "supported_complexities": list(SUPPORTED_COMPLEXITIES),
         "totals": {
@@ -351,18 +357,18 @@ def get_health(authorization: str | None = Header(default=None)) -> dict[str, An
 def api_list_models(
     provider: str = Query(default="gemini"),
     x_gemini_api_key: str | None = Header(default=None),
-    x_openai_api_key: str | None = Header(default=None),
+    x_groq_api_key: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Return suggested models plus live-discovered models for Gemini or OpenAI ChatGPT."""
-    norm_provider: ProviderName = "openai" if provider.strip().lower() == "openai" else "gemini"
-    presets = SUGGESTED_OPENAI_MODELS if norm_provider == "openai" else SUGGESTED_MODELS
-    default_id = DEFAULT_OPENAI_MODEL if norm_provider == "openai" else DEFAULT_MODEL
-    header_key = x_openai_api_key if norm_provider == "openai" else x_gemini_api_key
+    """Return suggested models plus live-discovered models for Gemini or Groq Vision."""
+    norm_provider: ProviderName = "groq" if provider.strip().lower() == "groq" else "gemini"
+    presets = SUGGESTED_GROQ_MODELS if norm_provider == "groq" else SUGGESTED_MODELS
+    default_id = DEFAULT_GROQ_MODEL if norm_provider == "groq" else DEFAULT_MODEL
+    header_key = x_groq_api_key if norm_provider == "groq" else x_gemini_api_key
     try:
         key = resolve_api_key(header_key, provider=norm_provider)
         live = (
-            list_available_openai_models(key)
-            if norm_provider == "openai"
+            list_available_groq_models(key)
+            if norm_provider == "groq"
             else list_available_vision_models(key)
         )
         if live:
@@ -538,7 +544,7 @@ def api_start_evaluation(
     config: EvaluationConfig,
     background_tasks: BackgroundTasks,
     x_gemini_api_key: str | None = Header(default=None),
-    x_openai_api_key: str | None = Header(default=None),
+    x_groq_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     ws = _resolve_workspace(authorization)
@@ -554,7 +560,7 @@ def api_start_evaluation(
         raise HTTPException(status_code=404, detail=f"Batch '{target_batch_id}' not found.")
 
     active_provider = infer_provider(config.model_name, config.provider)
-    explicit_key = x_openai_api_key if active_provider == "openai" else x_gemini_api_key
+    explicit_key = x_groq_api_key if active_provider == "groq" else x_gemini_api_key
     try:
         resolved_key = resolve_api_key(explicit_key, provider=active_provider)
     except MissingApiKeyError as exc:
