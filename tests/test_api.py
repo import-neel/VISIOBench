@@ -117,6 +117,8 @@ def test_api_full_lifecycle(tmp_path, monkeypatch):
     djson = detail.json()
     assert djson["status"] == "completed"
     assert djson["completed_questions"] == 2
+    assert djson["charts_completed"] == djson["charts_total"]
+    assert djson["charts_total"] >= 1
     assert djson["metrics"]["total_questions"] == 2
 
     # 6. Export CSV, JSON, Report

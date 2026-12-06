@@ -170,7 +170,7 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert retried.status == "correct"
     assert flaky_client.models.calls == 2
-    assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 20.5
+    assert _extract_retry_delay_seconds("Please retry in 18.5s.", 10.0) == 19.0
 
     # Gemini Free Tier RPM 429 (even containing "billing details") MUST still retry
     class _GeminiRpmModels:
@@ -254,6 +254,64 @@ def test_evaluator_handles_success_empty_and_api_errors(tmp_path):
     )
     assert fast_fail.status == "api_error"
     assert bad_key_client.calls == 1
+
+
+def test_grouped_chart_batch_and_fallback(tmp_path):
+    """Verify multi-question per-chart grouping uses 1 API call per chart with missing-item fallback."""
+    import json
+
+    batch = generate_benchmark_batch(
+        num_charts=1,
+        chart_types=["bar"],
+        complexity="low",
+        seed=42,
+        questions_per_chart=3,
+        charts_dir=tmp_path / "charts",
+        datasets_dir=tmp_path / "datasets",
+        questions_dir=tmp_path / "questions",
+        persist=False,
+    )
+    ds_map = {d.chart_id: d for d in batch.datasets}
+    qs = batch.questions[:3]
+
+    class _GroupedGroqClient:
+        def __init__(self):
+            self.calls = 0
+
+        def create_chat_completion(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                # Omit question 3 to exercise single-question fallback cleanly
+                payload = {
+                    "answers": [
+                        {"index": 1, "answer": qs[0].ground_truth.canonical_display, "reasoning": "Chart bar max"},
+                        {"index": 2, "answer": qs[1].ground_truth.canonical_display, "reasoning": "Direct value"},
+                    ]
+                }
+                return {"choices": [{"message": {"content": json.dumps(payload)}}]}
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": f"ANSWER: {qs[2].ground_truth.canonical_display}\nREASONING: Fallback answer."
+                        }
+                    }
+                ]
+            }
+
+    client = _GroupedGroqClient()
+    res = evaluate_batch(
+        questions=qs,
+        datasets_by_id=ds_map,
+        model_name="qwen/qwen3.8-27b",
+        client=client,
+        charts_dir=tmp_path / "charts",
+        provider="groq",
+    )
+    assert len(res) == 3
+    assert all(r.status == "correct" for r in res)
+    # 1 grouped call (covers Q1+Q2) + 1 fallback call (for omitted Q3)
+    assert client.calls == 2
 
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):

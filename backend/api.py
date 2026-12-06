@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -43,7 +45,8 @@ from backend.model_evaluator import (
     ProviderName,
     create_genai_client,
     create_groq_client,
-    evaluate_single_question,
+    evaluate_chart_group,
+    group_questions_by_chart,
     infer_provider,
     list_available_groq_models,
     list_available_vision_models,
@@ -179,24 +182,20 @@ def _execute_evaluation_run(
         client = create_groq_client(api_key)
     else:
         client = create_genai_client(api_key)
+
+    groups = group_questions_by_chart(questions, datasets_by_id)
+    order_map = {q.question.question_id: idx for idx, q in enumerate(questions)}
     results: list[QuestionEvaluationResult] = []
-
     fatal_reason: str | None = None
-    try:
-        for idx, item in enumerate(questions, start=1):
-            ds = datasets_by_id[item.question.chart_id]
-            res = evaluate_single_question(
-                client=client,
-                model_name=config.model_name,
-                bundle_item=item,
-                dataset=ds,
-                charts_dir=ws.charts_dir,
-                temperature=config.temperature,
-                provider=provider,
-            )
-            results.append(res)
 
-            # Stop early if provider returned a fatal billing/auth error (e.g. 0 credits)
+    with _RUNS_LOCK:
+        if run_id in _ACTIVE_RUNS:
+            _, run_obj = _ACTIVE_RUNS[run_id]
+            run_obj.charts_total = len(groups)
+            run_obj.charts_completed = 0
+
+    def _check_fatal_error(group_res: list[QuestionEvaluationResult]) -> str | None:
+        for res in group_res:
             err_upper = (res.error_message or "").upper()
             if res.status == "api_error" and any(
                 k in err_upper
@@ -208,47 +207,95 @@ def _execute_evaluation_run(
                     "GROQ HTTP 401",
                 )
             ):
-                fatal_reason = res.error_message
-                for rem_item in questions[idx:]:
-                    rq = rem_item.question
-                    rgt = rem_item.ground_truth
-                    rds = datasets_by_id[rq.chart_id]
-                    results.append(
-                        QuestionEvaluationResult(
-                            question_id=rq.question_id,
-                            chart_id=rq.chart_id,
-                            chart_type=rq.chart_type,
-                            complexity=rq.complexity,
-                            category=rq.category,
-                            question_text=rq.question_text,
-                            answer_type=rq.answer_type,
-                            expected_answer=rgt.canonical_display,
-                            unit=rgt.unit,
-                            status="unevaluated",
-                            is_correct=None,
-                            error_message="Skipped after fatal provider billing/auth error.",
-                            computation_trace=rgt.computation_trace,
-                            image_filename=rds.image_filename,
-                        )
+                return res.error_message
+        return None
+
+    try:
+        # Hold results & metrics hidden until ALL chart groups finish scanning
+        if provider == "gemini" and len(groups) > 1 and config.request_delay_ms == 0:
+            workers = min(3, len(groups))
+            completed_charts = 0
+            completed_q_count = 0
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                futures = [
+                    executor.submit(
+                        evaluate_chart_group,
+                        client=client,
+                        model_name=config.model_name,
+                        group_items=g_items,
+                        dataset=ds,
+                        charts_dir=ws.charts_dir,
+                        temperature=config.temperature,
+                        provider=provider,
                     )
+                    for ds, g_items in groups
+                ]
+                for fut in as_completed(futures):
+                    group_res = fut.result()
+                    results.extend(group_res)
+                    completed_charts += 1
+                    completed_q_count += len(group_res)
+                    fatal_hit = _check_fatal_error(group_res)
+                    if fatal_hit and not fatal_reason:
+                        fatal_reason = fatal_hit
+                    with _RUNS_LOCK:
+                        _, run_obj = _ACTIVE_RUNS[run_id]
+                        run_obj.charts_completed = completed_charts
+                        run_obj.completed_questions = min(len(questions), completed_q_count)
+        else:
+            completed_q_count = 0
+            for g_idx, (ds, g_items) in enumerate(groups, start=1):
+                group_res = evaluate_chart_group(
+                    client=client,
+                    model_name=config.model_name,
+                    group_items=g_items,
+                    dataset=ds,
+                    charts_dir=ws.charts_dir,
+                    temperature=config.temperature,
+                    provider=provider,
+                )
+                results.extend(group_res)
+                completed_q_count += len(group_res)
+
+                fatal_hit = _check_fatal_error(group_res)
+                if fatal_hit:
+                    fatal_reason = fatal_hit
+                    seen_ids = {r.question_id for r in results}
+                    for rem_item in questions:
+                        rq = rem_item.question
+                        if rq.question_id in seen_ids:
+                            continue
+                        rgt = rem_item.ground_truth
+                        rds = datasets_by_id[rq.chart_id]
+                        results.append(
+                            QuestionEvaluationResult(
+                                question_id=rq.question_id,
+                                chart_id=rq.chart_id,
+                                chart_type=rq.chart_type,
+                                complexity=rq.complexity,
+                                category=rq.category,
+                                question_text=rq.question_text,
+                                answer_type=rq.answer_type,
+                                expected_answer=rgt.canonical_display,
+                                unit=rgt.unit,
+                                status="unevaluated",
+                                is_correct=None,
+                                error_message="Skipped after fatal provider billing/auth error.",
+                                computation_trace=rgt.computation_trace,
+                                image_filename=rds.image_filename,
+                            )
+                        )
+                    break
+
                 with _RUNS_LOCK:
                     _, run_obj = _ACTIVE_RUNS[run_id]
-                    run_obj.completed_questions = len(questions)
-                    run_obj.results = list(results)
-                    run_obj.metrics = compute_metrics(results)
-                    run_obj.error_summary = fatal_reason
-                break
+                    run_obj.charts_completed = g_idx
+                    run_obj.completed_questions = min(len(questions), completed_q_count)
 
-            live_metrics = compute_metrics(results)
-            with _RUNS_LOCK:
-                _, run_obj = _ACTIVE_RUNS[run_id]
-                run_obj.completed_questions = idx
-                run_obj.results = list(results)
-                run_obj.metrics = live_metrics
-            if idx < len(questions) and config.request_delay_ms > 0:
-                import time
-                time.sleep(config.request_delay_ms / 1000.0)
+                if g_idx < len(groups) and config.request_delay_ms > 0:
+                    time.sleep(config.request_delay_ms / 1000.0)
 
+        results.sort(key=lambda r: order_map.get(r.question_id, 10**9))
         final_metrics = compute_metrics(results)
         has_api_errs = (
             final_metrics.api_error_count > 0
@@ -260,6 +307,8 @@ def _execute_evaluation_run(
             _, run_obj = _ACTIVE_RUNS[run_id]
             run_obj.status = final_status
             run_obj.completed_at = datetime.now(timezone.utc).isoformat()
+            run_obj.charts_completed = len(groups)
+            run_obj.completed_questions = len(questions)
             run_obj.results = results
             run_obj.metrics = final_metrics
             if fatal_reason:
@@ -579,6 +628,7 @@ def api_start_evaluation(
     if not questions:
         raise HTTPException(status_code=400, detail="No matching questions selected for evaluation.")
 
+    charts_count = len({q.question.chart_id for q in questions})
     now = datetime.now(timezone.utc)
     run_id = f"run_{now.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     run_obj = BenchmarkRun(
@@ -591,6 +641,8 @@ def api_start_evaluation(
         config=effective_config.model_dump(),
         total_questions=len(questions),
         completed_questions=0,
+        charts_total=charts_count,
+        charts_completed=0,
         results=[],
         metrics=None,
     )

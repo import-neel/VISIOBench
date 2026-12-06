@@ -43,7 +43,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
   // Shared config
   const [maxQuestions, setMaxQuestions] = useState<number>(20);
   const [temperature, setTemperature] = useState<number>(0.0);
-  const [delayMs, setDelayMs] = useState<number>(500);
+  const [delayMs, setDelayMs] = useState<number>(0);
 
   // Keys
   const [sessionGeminiKey, setSessionGeminiKey] = useState<string>(() => {
@@ -101,16 +101,16 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
           )
         );
         setActiveRuns(updated);
-        const justFinished = updated.find(
+        const newlyFinished = updated.filter(
           (u) => runningIds.includes(u.run_id) && u.status !== "running"
         );
-        if (justFinished) {
-          onRunCompleted(justFinished);
+        if (newlyFinished.length > 0 && updated.every((u) => u.status !== "running")) {
+          onRunCompleted(newlyFinished[newlyFinished.length - 1]);
         }
       } catch {
         window.clearInterval(timer);
       }
-    }, 1000);
+    }, 600);
     return () => window.clearInterval(timer);
   }, [activeRuns, anyRunning, onRunCompleted]);
 
@@ -471,7 +471,7 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               className="w-full rounded-md border border-[#262626] bg-[#0B0B0B] px-3 py-2 text-xs text-[#F5F5F5]"
             />
             <p className="text-[10px] text-[#656565]">
-              Auto-retries 429 rate limits; use 2000ms+ on free-tier keys for steady pacing.
+              Questions are batched per chart for speed; 0ms recommended (auto-paces rate limits).
             </p>
           </div>
 
@@ -507,60 +507,91 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
         )}
       </form>
 
-      {/* Head-to-head quick comparison banner when 2 runs are active */}
+      {/* Head-to-head comparison reveals final scores only once BOTH runs finish */}
       {activeRuns.length === 2 && (
         <div className="rounded-xl border border-[#262626] bg-[#111111] p-6 space-y-4">
           <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
-            Head-to-Head Comparison (Same Dataset Batch)
+            {anyRunning
+              ? "Head-to-Head Scan in Progress (Results Held Until Complete)"
+              : "Head-to-Head Comparison (Same Dataset Batch)"}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {activeRuns.map((run) => (
-              <div
-                key={run.run_id}
-                className="rounded-lg border border-[#222222] bg-[#0B0B0B] p-4 space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-tech text-xs font-semibold text-[#F5F5F5]">
-                    {run.model_name}
-                  </span>
-                  <StatusBadge status={run.status} />
+            {activeRuns.map((run) => {
+              const pct =
+                run.total_questions > 0
+                  ? Math.round((run.completed_questions / run.total_questions) * 100)
+                  : 0;
+              return (
+                <div
+                  key={run.run_id}
+                  className="rounded-lg border border-[#222222] bg-[#0B0B0B] p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-tech text-xs font-semibold text-[#F5F5F5]">
+                      {run.model_name}
+                    </span>
+                    <StatusBadge status={run.status} />
+                  </div>
+                  {anyRunning ? (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between font-mono-tech text-[11px] text-[#A0A0A0]">
+                        <span>
+                          {run.status === "running"
+                            ? run.charts_total
+                              ? `Scanning charts: ${run.charts_completed ?? 0} / ${run.charts_total}`
+                              : `Scanning questions: ${run.completed_questions} / ${run.total_questions}`
+                            : "Scan complete — awaiting partner model..."}
+                        </span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#1C1C1C] overflow-hidden">
+                        <div
+                          className="h-full bg-[#A3E635] transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <div className="font-mono-tech text-[10px] text-[#656565]">ACCURACY</div>
+                        <div className="font-display text-xl font-bold text-[#A3E635]">
+                          {run.metrics?.overall_accuracy != null
+                            ? `${run.metrics.overall_accuracy.toFixed(1)}%`
+                            : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono-tech text-[10px] text-[#656565]">VALID</div>
+                        <div className="font-display text-xl font-bold text-[#F5F5F5]">
+                          {run.metrics?.correct_count ?? 0}/{run.metrics?.evaluated_valid ?? 0}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono-tech text-[10px] text-[#656565]">LATENCY</div>
+                        <div className="font-display text-xl font-bold text-[#F5F5F5]">
+                          {run.metrics?.avg_latency_ms != null
+                            ? `${run.metrics.avg_latency_ms.toFixed(0)}ms`
+                            : "—"}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <div>
-                    <div className="font-mono-tech text-[10px] text-[#656565]">ACCURACY</div>
-                    <div className="font-display text-xl font-bold text-[#A3E635]">
-                      {run.metrics?.overall_accuracy != null
-                        ? `${run.metrics.overall_accuracy.toFixed(1)}%`
-                        : "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="font-mono-tech text-[10px] text-[#656565]">VALID</div>
-                    <div className="font-display text-xl font-bold text-[#F5F5F5]">
-                      {run.metrics?.correct_count ?? 0}/{run.metrics?.evaluated_valid ?? 0}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="font-mono-tech text-[10px] text-[#656565]">LATENCY</div>
-                    <div className="font-display text-xl font-bold text-[#F5F5F5]">
-                      {run.metrics?.avg_latency_ms != null
-                        ? `${run.metrics.avg_latency_ms.toFixed(0)}ms`
-                        : "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Detailed live run progress panels */}
+      {/* Detailed run panels: hide metrics & per-question rows while scanning all charts */}
       {activeRuns.map((activeRun) => {
+        const isScanning = activeRun.status === "running";
         const progressPct =
           activeRun.total_questions > 0
             ? Math.round((activeRun.completed_questions / activeRun.total_questions) * 100)
             : 0;
+        const holdForBoth = activeRuns.length === 2 && anyRunning;
         return (
           <div
             key={activeRun.run_id}
@@ -580,6 +611,11 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
                 </p>
               </div>
               <div className="font-mono-tech text-xs text-[#F5F5F5]">
+                {activeRun.charts_total ? (
+                  <>
+                    Charts {activeRun.charts_completed ?? 0} / {activeRun.charts_total} ·{" "}
+                  </>
+                ) : null}
                 {activeRun.completed_questions} / {activeRun.total_questions} ({progressPct}%)
               </div>
             </div>
@@ -591,92 +627,102 @@ export const ModelEvaluationPage: React.FC<ModelEvaluationPageProps> = ({
               />
             </div>
 
-            {activeRun.error_summary && (
-              <div className="rounded-md border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-300 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-[#F5F5F5]">Provider halted early:</span>{" "}
-                  {activeRun.error_summary}
-                </div>
+            {(isScanning || holdForBoth) ? (
+              <div className="rounded-lg border border-[#222222] bg-[#0B0B0B] p-4 text-xs text-[#A0A0A0]">
+                {isScanning
+                  ? "Scanning all charts in this batch... Final accuracy, latency, and all question results will appear together once every chart is processed."
+                  : "All charts scanned for this model. Waiting for partner model to finish before showing complete comparison results..."}
               </div>
-            )}
+            ) : (
+              <>
+                {activeRun.error_summary && (
+                  <div className="rounded-md border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-semibold text-[#F5F5F5]">Provider halted early:</span>{" "}
+                      {activeRun.error_summary}
+                    </div>
+                  </div>
+                )}
 
-            {activeRun.metrics && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
-                  <div className="font-mono-tech text-[10px] text-[#656565]">ACCURACY</div>
-                  <div className="font-display text-xl font-bold text-[#A3E635]">
-                    {activeRun.metrics.overall_accuracy !== null
-                      ? `${activeRun.metrics.overall_accuracy.toFixed(1)}%`
-                      : "N/A"}
+                {activeRun.metrics && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
+                      <div className="font-mono-tech text-[10px] text-[#656565]">ACCURACY</div>
+                      <div className="font-display text-xl font-bold text-[#A3E635]">
+                        {activeRun.metrics.overall_accuracy !== null
+                          ? `${activeRun.metrics.overall_accuracy.toFixed(1)}%`
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
+                      <div className="font-mono-tech text-[10px] text-[#656565]">CORRECT</div>
+                      <div className="font-display text-xl font-bold text-[#F5F5F5]">
+                        {activeRun.metrics.correct_count}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
+                      <div className="font-mono-tech text-[10px] text-[#656565]">INCORRECT</div>
+                      <div className="font-display text-xl font-bold text-red-400">
+                        {activeRun.metrics.incorrect_count}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
+                      <div className="font-mono-tech text-[10px] text-[#656565]">API ERRORS</div>
+                      <div className="font-display text-xl font-bold text-amber-300">
+                        {activeRun.metrics.api_error_count}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
+                      <div className="font-mono-tech text-[10px] text-[#656565]">AVG LATENCY</div>
+                      <div className="font-display text-xl font-bold text-[#F5F5F5]">
+                        {activeRun.metrics.avg_latency_ms !== null
+                          ? `${activeRun.metrics.avg_latency_ms.toFixed(0)}ms`
+                          : "N/A"}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
-                  <div className="font-mono-tech text-[10px] text-[#656565]">CORRECT</div>
-                  <div className="font-display text-xl font-bold text-[#F5F5F5]">
-                    {activeRun.metrics.correct_count}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
-                  <div className="font-mono-tech text-[10px] text-[#656565]">INCORRECT</div>
-                  <div className="font-display text-xl font-bold text-red-400">
-                    {activeRun.metrics.incorrect_count}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
-                  <div className="font-mono-tech text-[10px] text-[#656565]">API ERRORS</div>
-                  <div className="font-display text-xl font-bold text-amber-300">
-                    {activeRun.metrics.api_error_count}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[#1E1E1E] bg-[#0B0B0B] p-3">
-                  <div className="font-mono-tech text-[10px] text-[#656565]">AVG LATENCY</div>
-                  <div className="font-display text-xl font-bold text-[#F5F5F5]">
-                    {activeRun.metrics.avg_latency_ms !== null
-                      ? `${activeRun.metrics.avg_latency_ms.toFixed(0)}ms`
-                      : "N/A"}
-                  </div>
-                </div>
-              </div>
-            )}
+                )}
 
-            {activeRun.results.length > 0 && (
-              <div className="overflow-x-auto max-h-80">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#222222] font-mono-tech text-[10px] uppercase text-[#656565]">
-                      <th className="py-2 pr-3">Question ID</th>
-                      <th className="py-2 pr-3">Category</th>
-                      <th className="py-2 pr-3">Expected</th>
-                      <th className="py-2 pr-3">Model Answer</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2">Latency</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#1A1A1A]">
-                    {activeRun.results.map((r) => (
-                      <tr key={r.question_id}>
-                        <td className="py-2.5 pr-3 font-mono-tech text-[#D4D4D4]">
-                          {r.question_id}
-                        </td>
-                        <td className="py-2.5 pr-3 text-[#A0A0A0]">{r.category}</td>
-                        <td className="py-2.5 pr-3 font-mono-tech text-[#F5F5F5]">
-                          {r.expected_answer}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono-tech text-[#D4D4D4]">
-                          {r.parsed_model_answer || r.error_message || "—"}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <StatusBadge status={r.status} />
-                        </td>
-                        <td className="py-2.5 font-mono-tech text-[#A0A0A0]">
-                          {r.latency_ms !== null ? `${r.latency_ms.toFixed(0)} ms` : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                {activeRun.results.length > 0 && (
+                  <div className="overflow-x-auto max-h-80">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#222222] font-mono-tech text-[10px] uppercase text-[#656565]">
+                          <th className="py-2 pr-3">Question ID</th>
+                          <th className="py-2 pr-3">Category</th>
+                          <th className="py-2 pr-3">Expected</th>
+                          <th className="py-2 pr-3">Model Answer</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2">Latency</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1A1A1A]">
+                        {activeRun.results.map((r) => (
+                          <tr key={r.question_id}>
+                            <td className="py-2.5 pr-3 font-mono-tech text-[#D4D4D4]">
+                              {r.question_id}
+                            </td>
+                            <td className="py-2.5 pr-3 text-[#A0A0A0]">{r.category}</td>
+                            <td className="py-2.5 pr-3 font-mono-tech text-[#F5F5F5]">
+                              {r.expected_answer}
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono-tech text-[#D4D4D4]">
+                              {r.parsed_model_answer || r.error_message || "—"}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <StatusBadge status={r.status} />
+                            </td>
+                            <td className="py-2.5 font-mono-tech text-[#A0A0A0]">
+                              {r.latency_ms !== null ? `${r.latency_ms.toFixed(0)} ms` : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </div>
         );

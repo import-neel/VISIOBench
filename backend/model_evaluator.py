@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Literal
 from PIL import Image
@@ -104,6 +106,14 @@ Question: {question_text}
 Respond using this exact 2-line format:
 ANSWER: <concise final value, label, or phrase only>
 REASONING: <1 concise sentence explaining what you observed in the chart>"""
+
+_GROUPED_PROMPT_TEMPLATE = """You are being evaluated on visual chart understanding.
+Inspect the provided chart image carefully using ONLY the visual information in the chart and answer ALL numbered questions below.
+
+{questions_block}
+
+Respond using valid JSON ONLY matching this exact schema:
+{{"answers": [{{"index": 1, "answer": "<concise final value, label, or phrase only>", "reasoning": "<1 concise visual observation sentence>"}}]}}"""
 
 _RETRY_DUR_RE = re.compile(
     r"(?:retry\s*(?:in|delay['\":\s]+)|try\s+again\s+in)\s*"
@@ -259,8 +269,34 @@ def _extract_retry_delay_seconds(
             pass
     if parsed_candidates:
         best = max(parsed_candidates)
-        return min(75.0, max(1.0, best + 2.0))
+        return min(75.0, max(1.0, best + 0.5))
     return fallback_s
+
+
+def _is_fatal_provider_error(exc: Exception) -> tuple[bool, bool, bool]:
+    """Return (is_billing_exhausted, is_auth_error, is_transient)."""
+    msg = str(exc).upper()
+    has_retry_hint = any(
+        tok in msg
+        for tok in (
+            "RETRY IN",
+            "TRY AGAIN IN",
+            "REQUESTSPERMINUTE",
+            "TOKENS PER MINUTE",
+            "PER MINUTE",
+        )
+    )
+    is_billing_exhausted = (not has_retry_hint) and any(
+        term in msg for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
+    )
+    is_auth_error = any(
+        term in msg for term in ("INVALID_API_KEY", "INVALID API KEY", "GROQ HTTP 401")
+    )
+    is_transient = (not is_billing_exhausted and not is_auth_error) and any(
+        tok in msg
+        for tok in ("429", "RESOURCE_EXHAUSTED", "RATE_LIMIT", "RATE LIMIT", "503", "502")
+    )
+    return is_billing_exhausted, is_auth_error, is_transient
 
 
 def _invoke_gemini(
@@ -269,16 +305,23 @@ def _invoke_gemini(
     img_path: Path,
     prompt: str,
     temperature: float,
+    *,
+    json_mode: bool = False,
+    max_tokens: int = 1024,
 ) -> str:
     from google.genai import types
 
     with Image.open(img_path) as img:
         img_copy = img.copy()
 
-    config = types.GenerateContentConfig(
-        temperature=temperature,
-        max_output_tokens=1024,
-    )
+    cfg_kwargs: dict[str, Any] = {
+        "temperature": temperature,
+        "max_output_tokens": max_tokens,
+    }
+    if json_mode:
+        cfg_kwargs["response_mime_type"] = "application/json"
+
+    config = types.GenerateContentConfig(**cfg_kwargs)
     response = client.models.generate_content(
         model=model_name,
         contents=[img_copy, prompt],
@@ -293,6 +336,9 @@ def _invoke_groq(
     img_path: Path,
     prompt: str,
     temperature: float,
+    *,
+    json_mode: bool = False,
+    max_tokens: int = 512,
 ) -> str:
     b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
     messages = [
@@ -311,10 +357,12 @@ def _invoke_groq(
         "model": model_name,
         "messages": messages,
         "temperature": temperature,
-        "max_completion_tokens": 512,
+        "max_completion_tokens": max_tokens,
     }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     if "qwen" in model_name.lower():
-        # Keep Qwen3.8 in concise instruct mode to conserve free-tier 8K TPM budget
+        # Keep Qwen3.8 in concise instruct mode to conserve free-tier ITPM/TPM budget
         payload["reasoning_effort"] = "none"
 
     response = client.create_chat_completion(**payload)
@@ -324,141 +372,48 @@ def _invoke_groq(
     msg = choices[0].get("message") or {}
     content = msg.get("content")
     if isinstance(content, str):
-        cleaned = _THINK_TAG_RE.sub("", content).strip()
-        return cleaned
+        return _THINK_TAG_RE.sub("", content).strip()
     if isinstance(content, list):
         parts = [str(p.get("text", "")) for p in content if isinstance(p, dict)]
         return _THINK_TAG_RE.sub("", "\n".join(parts)).strip()
     return ""
 
 
-def evaluate_single_question(
-    client: Any,
-    model_name: str,
+def _call_with_retries(
+    invoke_fn: Callable[[], str],
+    *,
+    max_retries: int,
+    retry_delay_s: float,
+) -> tuple[str, float]:
+    """Execute invoke_fn with 429/503 retries; returns (raw_text, last_call_latency_ms)."""
+    t0 = time.perf_counter()
+    for attempt in range(max_retries + 1):
+        try:
+            t0 = time.perf_counter()
+            raw_text = invoke_fn()
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return raw_text, latency_ms
+        except Exception as exc:
+            _, _, is_transient = _is_fatal_provider_error(exc)
+            if is_transient and attempt < max_retries:
+                fallback = retry_delay_s * (attempt + 1)
+                hdr_wait = getattr(exc, "retry_after_s", None)
+                wait_s = _extract_retry_delay_seconds(str(exc), fallback, header_retry_s=hdr_wait)
+                time.sleep(wait_s)
+                continue
+            raise
+    return "", round((time.perf_counter() - t0) * 1000.0, 2)
+
+
+def _score_question_response(
     bundle_item: QuestionBundleItem,
     dataset: DatasetRecord,
-    charts_dir: Path = CHARTS_DIR,
-    temperature: float = 0.0,
-    max_retries: int = 4,
-    retry_delay_s: float = 10.0,
-    provider: ProviderName | None = None,
+    raw_text: str,
+    latency_ms: float,
 ) -> QuestionEvaluationResult:
-    """Send chart image + question to Gemini or Groq Vision and score against ground truth."""
     q = bundle_item.question
     gt = bundle_item.ground_truth
-    img_path = charts_dir / (dataset.image_filename or f"{dataset.chart_id}.png")
-    active_provider = provider or infer_provider(model_name)
-
-    if not img_path.exists():
-        return QuestionEvaluationResult(
-            question_id=q.question_id,
-            chart_id=q.chart_id,
-            chart_type=q.chart_type,
-            complexity=q.complexity,
-            category=q.category,
-            question_text=q.question_text,
-            answer_type=q.answer_type,
-            expected_answer=gt.canonical_display,
-            unit=gt.unit,
-            status="api_error",
-            is_correct=None,
-            error_message=f"Chart image file not found: {img_path.name}",
-            computation_trace=gt.computation_trace,
-            image_filename=dataset.image_filename,
-        )
-
-    prompt = _EVALUATION_PROMPT_TEMPLATE.format(question_text=q.question_text)
-    t0 = time.perf_counter()
-
-    try:
-        raw_text = ""
-        for attempt in range(max_retries + 1):
-            try:
-                t0 = time.perf_counter()
-                if active_provider == "groq":
-                    raw_text = _invoke_groq(client, model_name, img_path, prompt, temperature)
-                else:
-                    raw_text = _invoke_gemini(client, model_name, img_path, prompt, temperature)
-                break
-            except Exception as exc:
-                msg = str(exc).upper()
-                has_retry_hint = any(
-                    tok in msg
-                    for tok in (
-                        "RETRY IN",
-                        "TRY AGAIN IN",
-                        "REQUESTSPERMINUTE",
-                        "TOKENS PER MINUTE",
-                        "PER MINUTE",
-                    )
-                )
-                is_billing_exhausted = (not has_retry_hint) and any(
-                    term in msg for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
-                )
-                is_auth_error = any(
-                    term in msg
-                    for term in ("INVALID_API_KEY", "INVALID API KEY", "GROQ HTTP 401")
-                )
-                is_transient = (not is_billing_exhausted and not is_auth_error) and any(
-                    tok in msg
-                    for tok in ("429", "RESOURCE_EXHAUSTED", "RATE_LIMIT", "RATE LIMIT", "503", "502")
-                )
-                if is_transient and attempt < max_retries:
-                    fallback = retry_delay_s * (attempt + 1)
-                    hdr_wait = getattr(exc, "retry_after_s", None)
-                    wait_s = _extract_retry_delay_seconds(str(exc), fallback, header_retry_s=hdr_wait)
-                    time.sleep(wait_s)
-                    continue
-                raise
-
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-        if not raw_text:
-            return QuestionEvaluationResult(
-                question_id=q.question_id,
-                chart_id=q.chart_id,
-                chart_type=q.chart_type,
-                complexity=q.complexity,
-                category=q.category,
-                question_text=q.question_text,
-                answer_type=q.answer_type,
-                expected_answer=gt.canonical_display,
-                unit=gt.unit,
-                raw_model_response="",
-                parsed_model_answer="",
-                status="missing_response",
-                is_correct=None,
-                latency_ms=latency_ms,
-                error_message="Model returned an empty text response.",
-                computation_trace=gt.computation_trace,
-                image_filename=dataset.image_filename,
-            )
-
-        checked = check_answer(raw_text, gt, dataset=dataset)
-        return QuestionEvaluationResult(
-            question_id=q.question_id,
-            chart_id=q.chart_id,
-            chart_type=q.chart_type,
-            complexity=q.complexity,
-            category=q.category,
-            question_text=q.question_text,
-            answer_type=q.answer_type,
-            expected_answer=gt.canonical_display,
-            unit=gt.unit,
-            raw_model_response=raw_text,
-            parsed_model_answer=checked.parsed_answer,
-            status="correct" if checked.is_correct else "incorrect",
-            is_correct=checked.is_correct,
-            latency_ms=latency_ms,
-            mismatch_reason=checked.mismatch_reason,
-            failure_type=checked.failure_type,
-            numeric_error=checked.numeric_error,
-            computation_trace=gt.computation_trace,
-            image_filename=dataset.image_filename,
-        )
-
-    except Exception as exc:
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    if not raw_text:
         return QuestionEvaluationResult(
             question_id=q.question_id,
             chart_id=q.chart_id,
@@ -471,13 +426,267 @@ def evaluate_single_question(
             unit=gt.unit,
             raw_model_response="",
             parsed_model_answer="",
-            status="api_error",
+            status="missing_response",
             is_correct=None,
             latency_ms=latency_ms,
-            error_message=f"{type(exc).__name__}: {str(exc)[:650]}",
+            error_message="Model returned an empty text response.",
             computation_trace=gt.computation_trace,
             image_filename=dataset.image_filename,
         )
+
+    checked = check_answer(raw_text, gt, dataset=dataset)
+    return QuestionEvaluationResult(
+        question_id=q.question_id,
+        chart_id=q.chart_id,
+        chart_type=q.chart_type,
+        complexity=q.complexity,
+        category=q.category,
+        question_text=q.question_text,
+        answer_type=q.answer_type,
+        expected_answer=gt.canonical_display,
+        unit=gt.unit,
+        raw_model_response=raw_text,
+        parsed_model_answer=checked.parsed_answer,
+        status="correct" if checked.is_correct else "incorrect",
+        is_correct=checked.is_correct,
+        latency_ms=latency_ms,
+        mismatch_reason=checked.mismatch_reason,
+        failure_type=checked.failure_type,
+        numeric_error=checked.numeric_error,
+        computation_trace=gt.computation_trace,
+        image_filename=dataset.image_filename,
+    )
+
+
+def _make_api_error_result(
+    bundle_item: QuestionBundleItem,
+    dataset: DatasetRecord,
+    error_message: str,
+    latency_ms: float | None = None,
+) -> QuestionEvaluationResult:
+    q = bundle_item.question
+    gt = bundle_item.ground_truth
+    return QuestionEvaluationResult(
+        question_id=q.question_id,
+        chart_id=q.chart_id,
+        chart_type=q.chart_type,
+        complexity=q.complexity,
+        category=q.category,
+        question_text=q.question_text,
+        answer_type=q.answer_type,
+        expected_answer=gt.canonical_display,
+        unit=gt.unit,
+        raw_model_response="",
+        parsed_model_answer="",
+        status="api_error",
+        is_correct=None,
+        latency_ms=latency_ms,
+        error_message=error_message,
+        computation_trace=gt.computation_trace,
+        image_filename=dataset.image_filename,
+    )
+
+
+def evaluate_single_question(
+    client: Any,
+    model_name: str,
+    bundle_item: QuestionBundleItem,
+    dataset: DatasetRecord,
+    charts_dir: Path = CHARTS_DIR,
+    temperature: float = 0.0,
+    max_retries: int = 6,
+    retry_delay_s: float = 10.0,
+    provider: ProviderName | None = None,
+) -> QuestionEvaluationResult:
+    """Send chart image + question to Gemini or Groq Vision and score against ground truth."""
+    img_path = charts_dir / (dataset.image_filename or f"{dataset.chart_id}.png")
+    active_provider = provider or infer_provider(model_name)
+
+    if not img_path.exists():
+        return _make_api_error_result(
+            bundle_item, dataset, f"Chart image file not found: {img_path.name}"
+        )
+
+    prompt = _EVALUATION_PROMPT_TEMPLATE.format(question_text=bundle_item.question.question_text)
+    t_start = time.perf_counter()
+
+    try:
+        raw_text, latency_ms = _call_with_retries(
+            lambda: (
+                _invoke_groq(client, model_name, img_path, prompt, temperature)
+                if active_provider == "groq"
+                else _invoke_gemini(client, model_name, img_path, prompt, temperature)
+            ),
+            max_retries=max_retries,
+            retry_delay_s=retry_delay_s,
+        )
+        return _score_question_response(bundle_item, dataset, raw_text, latency_ms)
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        return _make_api_error_result(
+            bundle_item,
+            dataset,
+            f"{type(exc).__name__}: {str(exc)[:650]}",
+            latency_ms=latency_ms,
+        )
+
+
+def _extract_json_answers(raw_text: str) -> dict[int, tuple[str, str]]:
+    """Parse grouped JSON payload into {1-based-index: (answer, reasoning)}."""
+    cleaned = _THINK_TAG_RE.sub("", raw_text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    data = json.loads(cleaned)
+    items = data.get("answers") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError("Missing answers list in grouped JSON output")
+    out: dict[int, tuple[str, str]] = {}
+    for pos, entry in enumerate(items, start=1):
+        if not isinstance(entry, dict):
+            continue
+        raw_idx = entry.get("index", pos)
+        try:
+            idx = int(str(raw_idx).strip().lstrip("Qq#"))
+        except ValueError:
+            continue
+        ans = str(entry.get("answer") or "").strip()
+        rsn = str(entry.get("reasoning") or "").strip()
+        out[idx] = (ans, rsn)
+    return out
+
+
+def evaluate_chart_group(
+    client: Any,
+    model_name: str,
+    group_items: list[QuestionBundleItem],
+    dataset: DatasetRecord,
+    charts_dir: Path = CHARTS_DIR,
+    temperature: float = 0.0,
+    max_retries: int = 6,
+    retry_delay_s: float = 10.0,
+    provider: ProviderName | None = None,
+) -> list[QuestionEvaluationResult]:
+    """Evaluate all questions for one chart image in a single multimodal call."""
+    if not group_items:
+        return []
+    if len(group_items) == 1:
+        return [
+            evaluate_single_question(
+                client=client,
+                model_name=model_name,
+                bundle_item=group_items[0],
+                dataset=dataset,
+                charts_dir=charts_dir,
+                temperature=temperature,
+                max_retries=max_retries,
+                retry_delay_s=retry_delay_s,
+                provider=provider,
+            )
+        ]
+
+    img_path = charts_dir / (dataset.image_filename or f"{dataset.chart_id}.png")
+    active_provider = provider or infer_provider(model_name)
+    if not img_path.exists():
+        return [
+            _make_api_error_result(item, dataset, f"Chart image file not found: {img_path.name}")
+            for item in group_items
+        ]
+
+    q_block = "\n".join(
+        f"{idx}. [{item.question.category}] {item.question.question_text}"
+        for idx, item in enumerate(group_items, start=1)
+    )
+    prompt = _GROUPED_PROMPT_TEMPLATE.format(questions_block=q_block)
+    t_start = time.perf_counter()
+
+    try:
+        raw_text, call_latency_ms = _call_with_retries(
+            lambda: (
+                _invoke_groq(
+                    client,
+                    model_name,
+                    img_path,
+                    prompt,
+                    temperature,
+                    json_mode=True,
+                    max_tokens=480,
+                )
+                if active_provider == "groq"
+                else _invoke_gemini(
+                    client,
+                    model_name,
+                    img_path,
+                    prompt,
+                    temperature,
+                    json_mode=True,
+                    max_tokens=768,
+                )
+            ),
+            max_retries=max_retries,
+            retry_delay_s=retry_delay_s,
+        )
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        err_msg = f"{type(exc).__name__}: {str(exc)[:650]}"
+        return [
+            _make_api_error_result(item, dataset, err_msg, latency_ms=latency_ms)
+            for item in group_items
+        ]
+
+    try:
+        parsed_by_idx = _extract_json_answers(raw_text)
+    except Exception:
+        # Mocked or non-JSON model output falls back seamlessly to per-question calls
+        return [
+            evaluate_single_question(
+                client=client,
+                model_name=model_name,
+                bundle_item=item,
+                dataset=dataset,
+                charts_dir=charts_dir,
+                temperature=temperature,
+                max_retries=max_retries,
+                retry_delay_s=retry_delay_s,
+                provider=active_provider,
+            )
+            for item in group_items
+        ]
+
+    per_q_latency = round(call_latency_ms / len(group_items), 2)
+    results: list[QuestionEvaluationResult] = []
+    for idx, item in enumerate(group_items, start=1):
+        pair = parsed_by_idx.get(idx)
+        if pair is None or not pair[0]:
+            results.append(
+                evaluate_single_question(
+                    client=client,
+                    model_name=model_name,
+                    bundle_item=item,
+                    dataset=dataset,
+                    charts_dir=charts_dir,
+                    temperature=temperature,
+                    max_retries=max_retries,
+                    retry_delay_s=retry_delay_s,
+                    provider=active_provider,
+                )
+            )
+            continue
+        ans_text, rsn_text = pair
+        formatted = f"ANSWER: {ans_text}\nREASONING: {rsn_text}".strip()
+        results.append(_score_question_response(item, dataset, formatted, per_q_latency))
+
+    return results
+
+
+def group_questions_by_chart(
+    questions: list[QuestionBundleItem],
+    datasets_by_id: dict[str, DatasetRecord],
+) -> list[tuple[DatasetRecord, list[QuestionBundleItem]]]:
+    """Group questions by chart_id while preserving chart appearance order."""
+    grouped: dict[str, list[QuestionBundleItem]] = {}
+    for item in questions:
+        grouped.setdefault(item.question.chart_id, []).append(item)
+    return [(datasets_by_id[cid], items) for cid, items in grouped.items()]
 
 
 def evaluate_batch(
@@ -488,33 +697,64 @@ def evaluate_batch(
     client: Any | None = None,
     charts_dir: Path = CHARTS_DIR,
     temperature: float = 0.0,
-    request_delay_ms: int = 150,
+    request_delay_ms: int = 0,
     on_progress: Callable[[int, int, QuestionEvaluationResult], None] | None = None,
     provider: ProviderName | None = None,
 ) -> list[QuestionEvaluationResult]:
-    """Run multimodal evaluation over a list of questions sequentially with progress hooks."""
+    """Run chart-grouped multimodal evaluation with parallel Gemini and ordered Groq pacing."""
     active_provider = provider or infer_provider(model_name)
     active_client = client
     if active_client is None:
         resolved_key = resolve_api_key(api_key, provider=active_provider)
         active_client = create_provider_client(active_provider, resolved_key)
 
-    results: list[QuestionEvaluationResult] = []
+    groups = group_questions_by_chart(questions, datasets_by_id)
     total = len(questions)
-    for idx, bundle_item in enumerate(questions, start=1):
-        ds = datasets_by_id[bundle_item.question.chart_id]
-        res = evaluate_single_question(
-            client=active_client,
-            model_name=model_name,
-            bundle_item=bundle_item,
-            dataset=ds,
-            charts_dir=charts_dir,
-            temperature=temperature,
-            provider=active_provider,
-        )
-        results.append(res)
-        if on_progress is not None:
-            on_progress(idx, total, res)
-        if idx < total and request_delay_ms > 0:
-            time.sleep(request_delay_ms / 1000.0)
-    return results
+    order_map = {item.question.question_id: idx for idx, item in enumerate(questions)}
+    collected: list[QuestionEvaluationResult] = []
+    completed = 0
+
+    if active_provider == "gemini" and len(groups) > 1 and request_delay_ms == 0:
+        workers = min(3, len(groups))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [
+                executor.submit(
+                    evaluate_chart_group,
+                    client=active_client,
+                    model_name=model_name,
+                    group_items=g_items,
+                    dataset=ds,
+                    charts_dir=charts_dir,
+                    temperature=temperature,
+                    provider=active_provider,
+                )
+                for ds, g_items in groups
+            ]
+            for fut in as_completed(futures):
+                group_res = fut.result()
+                for res in group_res:
+                    completed += 1
+                    collected.append(res)
+                    if on_progress is not None:
+                        on_progress(completed, total, res)
+    else:
+        for g_idx, (ds, g_items) in enumerate(groups, start=1):
+            group_res = evaluate_chart_group(
+                client=active_client,
+                model_name=model_name,
+                group_items=g_items,
+                dataset=ds,
+                charts_dir=charts_dir,
+                temperature=temperature,
+                provider=active_provider,
+            )
+            for res in group_res:
+                completed += 1
+                collected.append(res)
+                if on_progress is not None:
+                    on_progress(completed, total, res)
+            if g_idx < len(groups) and request_delay_ms > 0:
+                time.sleep(request_delay_ms / 1000.0)
+
+    collected.sort(key=lambda r: order_map.get(r.question_id, 10**9))
+    return collected

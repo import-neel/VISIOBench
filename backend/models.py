@@ -209,6 +209,8 @@ class BenchmarkRun(BaseModel):
     config: dict[str, Any]
     total_questions: int
     completed_questions: int
+    charts_total: int = 0
+    charts_completed: int = 0
     results: list[QuestionEvaluationResult] = Field(default_factory=list)
     metrics: BenchmarkMetrics | None = None
     error_summary: str | None = None

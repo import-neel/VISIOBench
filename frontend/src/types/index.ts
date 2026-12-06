@@ -188,6 +188,8 @@ export interface BenchmarkRun {
   config: Record<string, unknown>;
   total_questions: number;
   completed_questions: number;
+  charts_total?: number;
+  charts_completed?: number;
   results: QuestionEvaluationResult[];
   metrics: BenchmarkMetrics | null;
   error_summary: string | null;
