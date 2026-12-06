@@ -326,6 +326,35 @@ def test_grouped_chart_batch_and_fallback(tmp_path):
     with pytest.raises(GroqApiError) as ei:
         gc._raise_for_response(fake_429)
     assert ei.value.retry_after_s == 12.0
+    assert ei.value.should_retry is True
+
+    # Daily TPD limit / x-should-retry: false fails fast immediately (1 call, no 75s sleeps)
+    class _TpdExhaustedClient:
+        def __init__(self):
+            self.calls = 0
+
+        def create_chat_completion(self, **kwargs):
+            self.calls += 1
+            raise GroqApiError(
+                "Groq HTTP 429: Rate limit reached on tokens per day (TPD). Please try again in 7m49s.",
+                status_code=429,
+                retry_after_s=469.0,
+                should_retry=False,
+            )
+
+    tpd_client = _TpdExhaustedClient()
+    tpd_res = evaluate_single_question(
+        client=tpd_client,
+        model_name="qwen/qwen3.8-27b",
+        bundle_item=qs[0],
+        dataset=ds_map[qs[0].question.chart_id],
+        charts_dir=tmp_path / "charts",
+        provider="groq",
+        max_retries=5,
+        retry_delay_s=5.0,
+    )
+    assert tpd_res.status == "api_error"
+    assert tpd_client.calls == 1
 
 
 def test_metrics_exclude_api_errors_from_accuracy_and_exports(tmp_path):

@@ -205,6 +205,10 @@ def _execute_evaluation_run(
                     "INVALID_API_KEY",
                     "INVALID API KEY",
                     "GROQ HTTP 401",
+                    "TOKENS PER DAY",
+                    "(TPD)",
+                    "REQUESTS PER DAY",
+                    "(RPD)",
                 )
             ):
                 return res.error_message

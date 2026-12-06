@@ -37,10 +37,12 @@ class GroqApiError(RuntimeError):
         *,
         status_code: int | None = None,
         retry_after_s: float | None = None,
+        should_retry: bool = True,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.retry_after_s = retry_after_s
+        self.should_retry = should_retry
 
 
 class GroqClient:
@@ -82,10 +84,16 @@ class GroqClient:
             if parsed is not None and parsed > 0:
                 retry_after_s = parsed
 
+        should_retry_hdr = (resp.headers.get("x-should-retry") or "").strip().lower()
+        should_retry = should_retry_hdr != "false"
+        if retry_after_s is not None and retry_after_s > 90.0:
+            should_retry = False
+
         raise GroqApiError(
             f"Groq HTTP {resp.status_code}: {err_msg}",
             status_code=resp.status_code,
             retry_after_s=retry_after_s,
+            should_retry=should_retry,
         )
 
     def list_models(self) -> list[dict[str, Any]]:
@@ -279,7 +287,7 @@ def _extract_retry_delay_seconds(
 
 
 def _is_fatal_provider_error(exc: Exception) -> tuple[bool, bool, bool]:
-    """Return (is_billing_exhausted, is_auth_error, is_transient)."""
+    """Return (is_quota_or_billing_exhausted, is_auth_error, is_transient)."""
     msg = str(exc).upper()
     has_retry_hint = any(
         tok in msg
@@ -291,8 +299,25 @@ def _is_fatal_provider_error(exc: Exception) -> tuple[bool, bool, bool]:
             "PER MINUTE",
         )
     )
-    is_billing_exhausted = (not has_retry_hint) and any(
-        term in msg for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA")
+    is_daily_cap = (
+        any(tok in msg for tok in ("TOKENS PER DAY", "(TPD)", "REQUESTS PER DAY", "(RPD)"))
+        or (getattr(exc, "retry_after_s", None) or 0.0) > 90.0
+        or (getattr(exc, "should_retry", True) is False)
+    )
+    if not is_daily_cap:
+        match = _RETRY_DUR_RE.search(msg)
+        if match:
+            try:
+                mins = float(match.group(1) or 0.0)
+                val = float(match.group(2))
+                sec = mins * 60.0 + (val / 1000.0 if match.group(3).lower() == "ms" else val)
+                if sec > 90.0:
+                    is_daily_cap = True
+            except ValueError:
+                pass
+    is_billing_exhausted = is_daily_cap or (
+        (not has_retry_hint)
+        and any(term in msg for term in ("NO CREDITS REMAINING", "INSUFFICIENT_QUOTA"))
     )
     is_auth_error = any(
         term in msg for term in ("INVALID_API_KEY", "INVALID API KEY", "GROQ HTTP 401")
