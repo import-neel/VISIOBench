@@ -1,9 +1,17 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, BookOpen } from "lucide-react";
 import type { AuthUser, OverviewResponse } from "../types";
 import { api } from "../api/client";
 import { InteractiveChartBackdrop } from "./InteractiveChartBackdrop";
 import { ThemeToggle, type ThemeMode } from "./ThemeToggle";
+
+function formatCurrentDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
 
 interface LandingHeroProps {
   overview: OverviewResponse | null;
@@ -26,6 +34,17 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35, hovering: false });
   const [bgMouse, setBgMouse] = useState({ x: 0, y: 0, active: false });
+  const [todayLabel, setTodayLabel] = useState<string>(() => formatCurrentDate(new Date()));
+
+  useEffect(() => {
+    const syncDate = () => {
+      const next = formatCurrentDate(new Date());
+      setTodayLabel((prev) => (prev === next ? prev : next));
+    };
+    syncDate();
+    const timer = window.setInterval(syncDate, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const stage = stageRef.current;
@@ -147,7 +166,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({
                   Automated Visual Benchmark
                 </p>
                 <p className="font-display text-base sm:text-lg font-normal tracking-tight text-[#8A8A8A]">
-                  Dec 06, 2026
+                  {todayLabel}
                 </p>
                 <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#F5F5F5] leading-[1.12] pt-0.5">
                   Visual Intelligence,
